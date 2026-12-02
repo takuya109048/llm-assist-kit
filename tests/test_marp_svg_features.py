@@ -113,10 +113,13 @@ def test_rotated_box_keeps_its_center_and_its_text():
 
 
 def test_quarter_turn_swaps_width_and_height():
-    d = draw('<rect x="0" y="0" width="100" height="40" transform="rotate(90)"/>')
+    d = draw(
+        '<rect x="0" y="0" width="100" height="40" '
+        'transform="translate(200 100) rotate(90)"/>'
+    )
     [box] = geoms(d)
     assert box.rot == 0
-    assert (box.x, box.y, box.w, box.h) == pytest.approx((-40, 0, 40, 100))
+    assert (box.x, box.y, box.w, box.h) == pytest.approx((160, 100, 40, 100))
 
 
 def test_rotations_that_cancel_out_stay_upright():
@@ -135,15 +138,15 @@ def test_rotations_that_cancel_out_stay_upright():
 
 def test_skewed_box_and_ellipse_become_freeforms():
     d = draw(
-        '<rect width="100" height="50" transform="skewX(-30)"/>'
+        '<rect width="100" height="50" transform="translate(100 0) skewX(-30)"/>'
         '<ellipse cx="50" cy="50" rx="40" ry="20" transform="matrix(1 0.5 0 1 0 0)"/>'
     )
     rect, ellipse = geoms(d)
     assert rect.kind == ellipse.kind == "path"
     pts = [p for c, ps in rect.path for p in ps if c in ("M", "L")]
-    # 左下の角 (0, 50) は、左へ 50·tan30° ずれる
+    # 左下の角 (100, 50) は、左へ 50·tan30° ずれる
     assert (rect.x + pts[3][0], rect.y + pts[3][1]) == pytest.approx(
-        (-50 * math.tan(math.radians(30)), 50)
+        (100 - 50 * math.tan(math.radians(30)), 50)
     )
     assert any(c == "C" for c, _ in ellipse.path)
 
@@ -461,3 +464,55 @@ def test_pptx_with_example_figures(tmp_path: Path):
         for n in range(1, 5):
             xml = zf.read(f"ppt/slides/slide{n}.xml").decode()
             assert "svgBlip" not in xml and "<p:grpSp>" in xml
+
+
+# ---- ランダムに組み合わせた SVG で見つけた崩れ ----
+
+
+def test_shapes_crossing_the_frame_are_cut_like_the_browser():
+    d = draw(
+        '<rect x="900" y="300" width="200" height="200"/>'
+        '<rect x="500" y="300" width="100" height="40" transform="rotate(30 550 320)"/>'
+        '<rect x="2000" y="0" width="10" height="10"/>'
+    )
+    rect, rotated = geoms(d)  # 枠の外にすっかり出た図形は除く
+    assert (rect.x, rect.y, rect.w, rect.h) == (900, 300, 100, 100)
+    assert rotated.rot == pytest.approx(30)  # 枠の中の図形はそのまま
+
+
+def test_label_is_not_moved_under_a_shape_drawn_between():
+    """後ろの円の文字にすると、間に描いた四角の下に隠れるので、文字のままにする"""
+    d = draw(
+        '<ellipse cx="200" cy="200" rx="150" ry="80" fill="#eee"/>'
+        '<rect x="150" y="150" width="120" height="100" fill="#123"/>'
+        '<text x="210" y="205" font-size="20" text-anchor="middle">確認</text>'
+    )
+    ellipse, rect = geoms(d)
+    assert ellipse.paras == [] and rect.paras  # 上の四角の文字になる
+
+
+def test_text_in_a_skewed_group_stays_upright():
+    d = draw(
+        '<g transform="skewX(20)"><text x="100" y="100" font-size="20">名前</text></g>'
+    )
+    [text] = texts(d)
+    assert text.rot == 0
+
+
+def test_random_svgs_convert_without_errors():
+    """tools/svg_fuzz.py の SVG は、どれも図形のグループになる (落ちない)"""
+    spec = importlib.util.spec_from_file_location(
+        "svg_fuzz", KIT / "tools" / "svg_fuzz.py"
+    )
+    assert spec and spec.loader
+    fuzz = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fuzz)
+    for seed in range(1, 301):
+        data = fuzz.generate(seed).encode()
+        d = ep.svg_drawing(data, 0, 0, 800, 450)
+        slide_xml(d)
+        # 回していない四角は、図の枠 (800x450) の中に切ってある (曲線の図形は切れない)
+        for g in geoms(d, "rect"):
+            if not g.rot:
+                assert -0.5 <= g.x and g.x + g.w <= 800.5, (seed, g)
+                assert -0.5 <= g.y and g.y + g.h <= 450.5, (seed, g)

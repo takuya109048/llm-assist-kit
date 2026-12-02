@@ -1530,6 +1530,16 @@ def tf_rotation(tf: Transform) -> tuple[float, float, float] | None:
     return sx, sy if det > 0 else -sy, angle
 
 
+def text_angle(tf: Transform) -> float:
+    """文字を置く角度 (度)。斜めの変形や裏返しは文字には当てず、横の軸の向きだけを使う
+    (PowerPoint の文字は斜めにも裏返しにもできないので、まっすぐな文字にする)"""
+    a, b, c, d, _, _ = tf
+    angle = math.degrees(math.atan2(b, a))
+    if a * d - b * c < 0 and abs(b) < 1e-9 and a < 0:
+        angle = 0.0  # 左右だけの裏返しは、裏返さない文字にする
+    return angle
+
+
 def rotate_point(p: Point, center: Point, deg: float) -> Point:
     if not deg:
         return p
@@ -2021,12 +2031,21 @@ class SvgConverter:
             if svg_tag(el) == "marker" and el.get("id"):
                 self.markers[el.get("id", "")] = self.read_marker(el)
         self.walk(self.root, {}, self.base)
-        # 図の枠 (viewBox) の外にすっかり出た図形は、ブラウザでも見えないので除く
+        # 図の枠の外は、ブラウザでは見えない (切り取られる)。すっかり外に出た図形は除き、
+        # はみ出す四角と多角形は枠の中に切る (曲線の図形は切れないので、そのまま)
         cx, cy, cw, ch = self.canvas
+        frame = (cx, cy, cx + cw, cy + ch)
         for item in list(self.items):
             x0, y0, x1, y1 = self.item_bounds(item)
             if x1 < cx or y1 < cy or x0 > cx + cw or y0 > cy + ch:
                 self.items.remove(item)
+            elif isinstance(item, Geom) and (
+                x0 < cx - 0.5
+                or y0 < cy - 0.5
+                or x1 > cx + cw + 0.5
+                or y1 > cy + ch + 0.5
+            ):
+                self.crop_to(item, frame)
         self.merge_arrowheads()
         self.place_texts()
         result: list[Geom | TextBox | Picture] = []
@@ -2258,6 +2277,69 @@ class SvgConverter:
         xs, ys = [p[0] for p in corners], [p[1] for p in corners]
         return min(xs), min(ys), max(xs), max(ys)
 
+    @staticmethod
+    def crop_to(g: Geom, frame: tuple[float, float, float, float]) -> bool:
+        """図形を四角 frame の中に切る。切れたら True (曲線などの図形は切れない)"""
+        fx0, fy0, fx1, fy1 = frame
+        if g.kind == "rect" and not g.rot:
+            nx0, ny0 = max(g.x, fx0), max(g.y, fy0)
+            nx1, ny1 = min(g.x + g.w, fx1), min(g.y + g.h, fy1)
+            g.x, g.y, g.w, g.h = nx0, ny0, max(nx1 - nx0, 0.0), max(ny1 - ny0, 0.0)
+            return True
+        if g.kind == "rect":
+            center = (g.x + g.w / 2, g.y + g.h / 2)
+            pts = [
+                rotate_point(p, center, g.rot)
+                for p in (
+                    (g.x, g.y),
+                    (g.x + g.w, g.y),
+                    (g.x + g.w, g.y + g.h),
+                    (g.x, g.y + g.h),
+                )
+            ]
+        elif (
+            g.kind == "path"
+            and [c for c, _ in g.path].count("M") == 1
+            and g.path[-1][0] == "Z"
+            and all(c in ("M", "L", "Z") for c, _ in g.path)
+        ):
+            pts = [ps[0] for c, ps in g.path if c in ("M", "L")]
+        else:
+            return False
+        for edge in range(4):  # Sutherland-Hodgman で、四角の 4 辺で順に切る
+
+            def inside(p: Point) -> bool:
+                return (p[0] >= fx0, p[1] >= fy0, p[0] <= fx1, p[1] <= fy1)[edge]
+
+            def cross(a: Point, b: Point) -> Point:
+                if edge in (0, 2):
+                    x = fx0 if edge == 0 else fx1
+                    t = (x - a[0]) / (b[0] - a[0])
+                else:
+                    y = fy0 if edge == 1 else fy1
+                    t = (y - a[1]) / (b[1] - a[1])
+                return a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+
+            out: list[Point] = []
+            for i, cur in enumerate(pts):
+                prev = pts[i - 1]
+                if inside(cur):
+                    if not inside(prev):
+                        out.append(cross(prev, cur))
+                    out.append(cur)
+                elif inside(prev):
+                    out.append(cross(prev, cur))
+            pts = out
+            if not pts:
+                break
+        if len(pts) < 3:
+            pts = [(fx0, fy0)] * 3  # 何も残らない
+        if g.fill_grad and g.fill_grad.kind == "linear":
+            g.fill_grad.angle += g.rot
+        g.kind, g.rot, g.name = "path", 0.0, "図形"
+        g.path = [("M", [pts[0]])] + [("L", [p]) for p in pts[1:]] + [("Z", [])]
+        return True
+
     def apply_clip(self, clip: tuple[float, float, float, float], start: int) -> None:
         """切り抜きの外の図形を除き、はみ出す四角は切り抜きの中に縮める。
         ほかの図形がはみ出すときは、PowerPoint で同じに見せられないので SvgError"""
@@ -2277,10 +2359,7 @@ class SvgConverter:
             if x1 <= cx0 or y1 <= cy0 or x0 >= cx1 or y0 >= cy1:
                 self.items.remove(item)  # すべて切り抜きの外 (見えない)
                 continue
-            if isinstance(item, Geom) and item.kind == "rect" and not item.rot:
-                nx0, ny0 = max(item.x, cx0), max(item.y, cy0)
-                nx1, ny1 = min(item.x + item.w, cx1), min(item.y + item.h, cy1)
-                item.x, item.y, item.w, item.h = nx0, ny0, nx1 - nx0, ny1 - ny0
+            if isinstance(item, Geom) and self.crop_to(item, clip):
                 continue
             raise SvgError("切り抜き (clip-path) からはみ出す図形")
 
@@ -2899,12 +2978,7 @@ class SvgConverter:
         self, a: dict[str, str], x: float, y: float, size: float, tf: Transform
     ) -> SvgText:
         """SVG の座標 (x, y) を基準点 (ベースライン) にした、文字の 1 行 (中身は空)"""
-        decomposed = tf_rotation(tf)
-        if decomposed is None:
-            raise SvgError("斜めにした文字")
-        _, sy, angle = decomposed
-        if sy < 0:
-            raise SvgError("裏返した文字")
+        angle = text_angle(tf)
         px, py = apply(tf, (x, y))
         color = self.text_color(a.get("fill", "black"), a) or TEXT
         return SvgText(
@@ -2957,12 +3031,7 @@ class SvgConverter:
                 "text-before-edge": 0.8,
                 "text-top": 0.8,
             }.get(baseline, 0.0)
-            decomposed = tf_rotation(tf)
-            if decomposed is None:
-                raise SvgError("斜めにした文字")
-            _, sy, angle = decomposed
-            if sy < 0:
-                raise SvgError("裏返した文字")
+            angle = text_angle(tf)
             if vertical:
                 angle = 0.0  # 縦書きは回さない
             # dominant-baseline の分は、文字の向きに沿って動かす
@@ -3164,8 +3233,18 @@ class SvgConverter:
             if not isinstance(item, SvgText) or item.vertical:
                 continue
             best: Geom | None = None
-            for g in self.items[: self.items.index(item)]:
+            index = self.items.index(item)
+            tx0, ty0, tx1, ty1 = self.item_bounds(item)
+            for gi, g in enumerate(self.items[:index]):
                 if not isinstance(g, Geom) or g.kind == "line":
+                    continue
+                # 図形と文字の間に描く図形が文字に重なるなら、図形の文字にすると重なりの順が
+                # 変わり (文字が下になって隠れる)、見た目が変わるので付けない
+                if any(
+                    self.overlaps(self.item_bounds(o), (tx0, ty0, tx1, ty1))
+                    for o in self.items[gi + 1 : index]
+                    if not isinstance(o, SvgText)
+                ):
                     continue
                 if g.kind == "path" and not any(c == "Z" for c, _ in g.path):
                     continue
@@ -3197,6 +3276,12 @@ class SvgConverter:
             if best is not None:
                 self.texts.setdefault(id(best), []).append(item)
                 self.items.remove(item)
+
+    @staticmethod
+    def overlaps(
+        a: tuple[float, float, float, float], b: tuple[float, float, float, float]
+    ) -> bool:
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
     def anchor_local(self, t: SvgText, g: Geom) -> Point:
         """文字の基準点を、図形 g を回す前の位置で表したもの"""
