@@ -7,6 +7,8 @@
     python apply.py --dry-run    # 変更されるファイルの一覧だけ表示
 
 LLM の回答をまるごとコピーしてもよい: `*** Begin Patch` 〜 `*** End Patch` の部分だけを取り出す。
+パッチはファイルごとに分けて適用する。あるファイルで失敗しても、そのファイルだけを元に戻し、
+ほかのファイルの変更は残す (LLM は失敗したファイルの分だけを出し直せばよい)。
 実際の適用は、同じフォルダの apply_patch.zip に入っている codex-rs の apply_patch で行う。
 """
 
@@ -76,6 +78,54 @@ def summarize(patch: str) -> list[tuple[str, str]]:
         if m:
             ops.append((m.group(1), m.group(2).strip()))
     return ops
+
+
+def norm_path(path: str) -> str:
+    """同じファイルかどうかを比べるためのパス (区切りを / にし、. を取る)"""
+    return PurePosixPath(path.strip().replace("\\", "/")).as_posix()
+
+
+def split_by_file(patches: list[str]) -> list[tuple[list[str], str]]:
+    """パッチをファイルごとの単位に分け、(触るパスの一覧, 単体のパッチ) の一覧を返す
+
+    `*** Add File:` / `*** Update File:` / `*** Delete File:` ごとに区切る
+    (`*** Move to:` は直前の Update に含める)。同じパスに触る操作 (追加した後に更新する、
+    移動先をさらに更新する、など) は、順番を保って 1 つの単位にまとめる。
+    """
+    sections: list[tuple[list[str], list[str]]] = []  # (パス, 本文の行)
+    for patch in patches:
+        lines = patch.rstrip("\n").split("\n")[1:-1]  # Begin / End を除く
+        for line in lines:
+            m = HEADER_RE.match(line)
+            if m and m.group(1) != "Move to":
+                sections.append(([m.group(2).strip()], [line]))
+                continue
+            if not sections:
+                # 最初の操作より前に行がある: 壊れたパッチなので、そのまま apply_patch に任せる
+                sections.append(([], []))
+            if m:
+                sections[-1][0].append(m.group(2).strip())
+            sections[-1][1].append(line)
+
+    units: list[tuple[list[str], list[str]]] = []
+    for paths, body in sections:
+        keys = {norm_path(p) for p in paths}
+        hits = [u for u in units if keys & {norm_path(p) for p in u[0]}]
+        if not hits:
+            units.append((list(paths), list(body)))
+            continue
+        # 重なる単位をすべて最初の単位にまとめる (順番は出てきた順のまま)
+        first = hits[0]
+        for other in hits[1:]:
+            first[0].extend(other[0])
+            first[1].extend(other[1])
+            units.remove(other)
+        first[0].extend(paths)
+        first[1].extend(body)
+    return [
+        (list(dict.fromkeys(paths)), "\n".join([BEGIN, *body, END]) + "\n")
+        for paths, body in units
+    ]
 
 
 def unsafe_path(path: str) -> bool:
@@ -231,7 +281,7 @@ class Backup:
     """パッチが触るファイルの適用前の状態を覚えておき、失敗したら戻す
 
     apply_patch はファイル操作を順に書き込むので、途中で失敗すると
-    それより前の変更が残る。中途半端な状態を残さないために使う。
+    それより前の変更が残る。失敗したファイルを中途半端な状態で残さないために使う。
     """
 
     def __init__(self, paths: list[str]) -> None:
@@ -324,25 +374,46 @@ def main(argv: list[str]) -> int:
     except (OSError, zipfile.BadZipFile) as e:
         print(f"エラー: {e}")
         return 1
-    # すべてのパッチが触るファイルを覚えておき、どれかが失敗したら全部戻す
-    backup = Backup([p for patch in patches for _, p in summarize(patch)])
-    for patch in patches:
-        print()
+    units = split_by_file(patches)
+    updated: list[str] = []  # 成功した単位の `M a.txt` などの行
+    failed: list[tuple[list[str], int, str]] = []  # (パス, 終了コード, 出力)
+    for paths, patch in units:
+        # この単位が触るファイルを覚えておき、失敗したらこの単位の分だけ戻す
+        backup = Backup(paths)
         r = subprocess.run(
             [str(binary)], input=patch.encode("utf-8"), capture_output=True
         )
         out = (r.stdout + r.stderr).decode("utf-8", errors="replace").strip()
+        if r.returncode == 0:
+            updated += [
+                line
+                for line in out.splitlines()
+                if line.strip() and not line.startswith("Success.")
+            ]
+        else:
+            backup.restore()
+            failed.append((paths, r.returncode, out))
+
+    print()
+    if updated:
+        print("Success. Updated the following files:")
+        for line in updated:
+            print(line)
+    if not failed:
+        return 0
+    if updated:
+        print()
+    for paths, code, out in failed:
+        print(f"失敗しました (終了コード {code}): {', '.join(paths)}")
         print(out or "(出力なし)")
-        if r.returncode != 0:
-            restored = backup.restore()
-            print(
-                f"\n失敗しました (終了コード {r.returncode})。"
-                "すべての変更を元に戻しました。"
-            )
-            for p in restored:
-                print(f"  元に戻した: {p}")
-            return r.returncode
-    return 0
+        print()
+    names = [p for paths, _, _ in failed for p in paths]
+    rest = "ほかのファイルの変更は適用済みです。" if updated else ""
+    print(
+        f"{len(failed)}/{len(units)} 件のファイル操作に失敗しました。"
+        f"失敗したファイル ({', '.join(names)}) は変更していません。{rest}"
+    )
+    return failed[0][1]
 
 
 if __name__ == "__main__":

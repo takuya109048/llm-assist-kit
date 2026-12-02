@@ -278,28 +278,100 @@ def test_add_update_move_delete(project: Path, capsys: pytest.CaptureFixture[str
     assert not (project / "old.txt").exists()
 
 
+def test_split_by_file():
+    first = (
+        "*** Begin Patch\n"
+        "*** Add File: a.txt\n+1\n"
+        "*** Update File: b.txt\n*** Move to: c.txt\n@@\n-x\n+y\n"
+        "*** Delete File: d.txt\n"
+        "*** End Patch\n"
+    )
+    # 2 つ目のパッチ: 1 つ目で追加した a.txt と、移動先の c.txt を更新する
+    second = (
+        "*** Begin Patch\n"
+        "*** Update File: ./a.txt\n@@\n-1\n+2\n"
+        "*** Update File: c.txt\n@@\n-y\n+z\n"
+        "*** End Patch\n"
+    )
+    units = apply.split_by_file([first, second])
+    assert [paths for paths, _ in units] == [
+        ["a.txt", "./a.txt"],
+        ["b.txt", "c.txt"],
+        ["d.txt"],
+    ]
+    assert units[0][1] == (
+        "*** Begin Patch\n"
+        "*** Add File: a.txt\n+1\n"
+        "*** Update File: ./a.txt\n@@\n-1\n+2\n"
+        "*** End Patch\n"
+    )
+    assert units[1][1] == (
+        "*** Begin Patch\n"
+        "*** Update File: b.txt\n*** Move to: c.txt\n@@\n-x\n+y\n"
+        "*** Update File: c.txt\n@@\n-y\n+z\n"
+        "*** End Patch\n"
+    )
+    assert units[2][1] == "*** Begin Patch\n*** Delete File: d.txt\n*** End Patch\n"
+
+
+def test_split_by_file_merges_bridged_units():
+    """後の操作が 2 つの単位にまたがるときは、両方を 1 つにまとめる"""
+    patch = (
+        "*** Begin Patch\n"
+        "*** Add File: a.txt\n+1\n"
+        "*** Add File: b.txt\n+2\n"
+        "*** Update File: a.txt\n*** Move to: b.txt\n@@\n-1\n+3\n"
+        "*** End Patch\n"
+    )
+    units = apply.split_by_file([patch])
+    assert [paths for paths, _ in units] == [["a.txt", "b.txt"]]
+
+
 @needs_binary
-def test_failure_rolls_back_everything(
-    project: Path, capsys: pytest.CaptureFixture[str]
-):
+def test_failure_keeps_other_files(project: Path, capsys: pytest.CaptureFixture[str]):
     (project / "a.txt").write_text("one\n", encoding="utf-8")
     (project / "b.txt").write_text("keep\n", encoding="utf-8")
+    (project / "c.txt").write_text("c1\n", encoding="utf-8")
     first = "*** Begin Patch\n*** Add File: first.txt\n+1\n*** End Patch\n"
-    # 2 つ目のパッチ: a.txt の削除と new.txt の追加の後、存在しない行の更新で失敗する
+    # 2 つ目のパッチ: b.txt の更新 (存在しない行) と、c.txt の追加後の更新 (失敗) 以外は成功する
     second = (
         "*** Begin Patch\n"
         "*** Delete File: a.txt\n"
         "*** Add File: new.txt\n+new\n"
         "*** Update File: b.txt\n@@\n-no such line\n+x\n"
+        "*** Update File: c.txt\n@@\n-c1\n+c2\n"
+        "*** Update File: c.txt\n@@\n-no such line\n+c3\n"
         "*** End Patch\n"
     )
     code, out = run_apply(capsys, first + second)
     assert code != 0
-    assert "すべての変更を元に戻しました" in out
-    assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
+    assert "Success. Updated the following files:" in out
+    assert "A first.txt" in out
+    assert "D a.txt" in out
+    assert "A new.txt" in out
+    assert "失敗しました (終了コード 1): b.txt" in out
+    assert "失敗しました (終了コード 1): c.txt" in out
+    assert "2/5 件のファイル操作に失敗しました" in out
+    assert "ほかのファイルの変更は適用済みです" in out
+    # 成功したファイルは適用したまま
+    assert (project / "first.txt").read_text(encoding="utf-8") == "1\n"
+    assert not (project / "a.txt").exists()
+    assert (project / "new.txt").read_text(encoding="utf-8") == "new\n"
+    # 失敗したファイルは元のまま (c.txt は途中まで適用された状態も残さない)
     assert (project / "b.txt").read_text(encoding="utf-8") == "keep\n"
-    assert not (project / "new.txt").exists()
-    assert not (project / "first.txt").exists()
+    assert (project / "c.txt").read_text(encoding="utf-8") == "c1\n"
+
+
+@needs_binary
+def test_all_failed(project: Path, capsys: pytest.CaptureFixture[str]):
+    (project / "a.txt").write_text("one\n", encoding="utf-8")
+    patch = "*** Begin Patch\n*** Update File: a.txt\n@@\n-two\n+x\n*** End Patch\n"
+    code, out = run_apply(capsys, patch)
+    assert code != 0
+    assert "Success." not in out
+    assert "1/1 件のファイル操作に失敗しました" in out
+    assert "適用済み" not in out
+    assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
 
 
 @needs_binary
