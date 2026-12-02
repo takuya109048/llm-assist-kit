@@ -193,7 +193,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
   パッチ部分だけを取り出して適用、`-f patch.txt` でファイルから、`--dry-run` で変更されるファイルの一覧だけ表示
 - 適用前に、追加・更新・削除するファイルの一覧を表示します
 - プロジェクトの外を指すパス (絶対パスや `..`) を含むパッチは適用しません
-- 途中で失敗したときは、そのとき適用した変更をすべて元に戻します (中途半端な状態を残しません)
+- ファイルごとに適用します。あるファイルで失敗しても、そのファイルだけを元に戻し (中途半端な状態を残しません)、ほかのファイルの変更は残します。
+  LLM は失敗したファイルの分だけを出し直せばよくなります
 - 適用は [`apply_patch.zip`](skills/apply-patch/apply_patch.zip) に入っている codex-rs の `apply_patch`
   (Windows x64 / Linux x64 用にビルドしたもの。Apache-2.0) で行います。
   初回に `skills/apply-patch/.bin/` に取り出して使います
