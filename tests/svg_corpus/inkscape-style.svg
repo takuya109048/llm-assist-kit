@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Inkscape の書き出しの癖: mm の大きさ、sodipodi/inkscape の名前空間、style 属性に全部、matrix、line-height、xml:space -->
+<svg width="210mm" height="90mm" viewBox="0 0 210 90" version="1.1" id="svg1"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview id="namedview1" pagecolor="#ffffff" bordercolor="#000000" inkscape:document-units="mm"/>
+  <defs id="defs1">
+    <marker style="overflow:visible" id="ArrowWide" refX="0" refY="0" orient="auto-start-reverse" inkscape:stockid="Wide arrow" markerWidth="1" markerHeight="1" viewBox="0 0 1 1" inkscape:isstock="true" inkscape:collect="always" preserveAspectRatio="xMidYMid">
+      <path style="fill:none;stroke:context-stroke;stroke-width:1;stroke-linecap:butt" d="M 3,-3 0,0 3,3" transform="rotate(180,0.125,0)" sodipodi:nodetypes="ccc" id="path1"/>
+    </marker>
+    <linearGradient inkscape:collect="always" id="linearGradient2">
+      <stop style="stop-color:#1f4e8c;stop-opacity:1;" offset="0" id="stop1"/>
+      <stop style="stop-color:#86a3cc;stop-opacity:1;" offset="1" id="stop2"/>
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient2" id="linearGradient3" x1="20" y1="30" x2="80" y2="30" gradientUnits="userSpaceOnUse" xmlns:xlink="http://www.w3.org/1999/xlink"/>
+  </defs>
+  <g inkscape:label="Layer 1" inkscape:groupmode="layer" id="layer1" transform="translate(-10,-5)">
+    <rect style="fill:url(#linearGradient3);fill-opacity:1;stroke:#0b2545;stroke-width:0.5;stroke-linejoin:round;stroke-dasharray:none" id="rect1" width="60" height="30" x="20" y="25" ry="4"/>
+    <text xml:space="preserve" style="font-size:7.05556px;line-height:1.25;font-family:sans-serif;text-align:center;text-anchor:middle;fill:#ffffff;stroke-width:0.264583" x="50" y="42.5" id="text1"><tspan sodipodi:role="line" id="tspan1" style="stroke-width:0.264583" x="50" y="42.5">入力</tspan></text>
+    <ellipse style="fill:#f3f5f8;stroke:#b3b3b3;stroke-width:0.5" id="path2" cx="160" cy="40" rx="35" ry="18"/>
+    <text xml:space="preserve" style="font-size:6.35px;line-height:1.25;font-family:sans-serif;text-anchor:middle;fill:#222222" x="160" y="38" id="text2"><tspan sodipodi:role="line" x="160" y="38" id="tspan2">処理</tspan><tspan sodipodi:role="line" x="160" y="45.9375" id="tspan3" style="font-size:4.9px;fill:#666666">(自動)</tspan></text>
+    <path style="fill:none;stroke:#666666;stroke-width:0.8;stroke-linecap:butt;stroke-linejoin:miter;stroke-dasharray:none;stroke-opacity:1;marker-end:url(#ArrowWide)" d="M 80,40 H 122" id="path3" inkscape:connector-type="polyline" inkscape:connection-start="#rect1" inkscape:connection-end="#path2"/>
+    <path style="fill:#d32f2f;fill-opacity:0.8;stroke:none" d="m 105,70 c 5,-8 15,-8 20,0 c -5,8 -15,8 -20,0 z" id="path4" transform="matrix(1.2,0,0,1.2,-21,-14)"/>
+    <text xml:space="preserve" style="font-style:italic;font-weight:bold;font-size:5.6px;font-family:sans-serif;fill:#d32f2f" x="140" y="72" id="text3">注意</text>
+  </g>
+</svg>

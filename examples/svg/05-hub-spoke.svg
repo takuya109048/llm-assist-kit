@@ -37,9 +37,7 @@
       <text x="550" y="58">企画</text>
     </g></g>
   </g>
-  <!-- 斜めに置いたバッジ (回した箱と、同じ角度で回した文字) -->
-  <g transform="rotate(-12 900 90)">
-    <rect x="820" y="60" width="160" height="60" rx="6" fill="#d32f2f"/>
-    <text x="900" y="100" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">NEW!</text>
-  </g>
+  <!-- 目立たせるバッジ (塗った箱の中の白い文字。文字は傾けない) -->
+  <rect x="820" y="60" width="160" height="60" rx="6" fill="#d32f2f"/>
+  <text x="900" y="100" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">NEW!</text>
 </svg>

@@ -210,7 +210,11 @@ def test_scaled_to_the_placed_size():
             'fill="url(#g)"/>',
             "グラデーション",
         ),
-        ("<foreignObject/>", "<foreignObject>"),
+        (
+            '<foreignObject width="9" height="9"><input xmlns="http://www.w3.org/1999/xhtml"/>'
+            "</foreignObject>",
+            "foreignObject の <input>",
+        ),
         ('<text><textPath href="#p">a</textPath></text>', "textPath"),
         ('<rect width="9" height="9" mask="url(#m)"/>', "mask"),
         (
