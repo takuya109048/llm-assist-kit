@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 階層: システムを 4 つの層に積み、移す層の範囲を右のかっこで示す -->
+  <g font-size="22" text-anchor="middle">
+    <rect x="20" y="30" width="360" height="90" rx="8" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="200" y="83" fill="#222222">画面</text>
+    <rect x="20" y="135" width="360" height="90" rx="8" fill="#e8eef6" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="200" y="188" fill="#1f4e8c" font-weight="700">業務の処理</text>
+    <rect x="20" y="240" width="360" height="90" rx="8" fill="#e8eef6" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="200" y="293" fill="#1f4e8c" font-weight="700">データ</text>
+    <rect x="20" y="345" width="360" height="90" rx="8" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="200" y="398" fill="#222222">サーバー・ネットワーク</text>
+  </g>
+  <path d="M400,140 H420 V325 H400" fill="none" stroke="#d32f2f" stroke-width="3"/>
+  <line x1="420" y1="232" x2="440" y2="232" stroke="#d32f2f" stroke-width="3"/>
+  <text x="450" y="226" font-size="22" font-weight="700" fill="#d32f2f">今回</text>
+  <text x="450" y="254" font-size="22" font-weight="700" fill="#d32f2f">移す</text>
+  <text x="400" y="90" font-size="18" fill="#666666">そのまま</text>
+  <text x="400" y="395" font-size="18" fill="#666666">クラウドへ</text>
+  <text x="400" y="419" font-size="18" fill="#666666">(来年度)</text>
+</svg>

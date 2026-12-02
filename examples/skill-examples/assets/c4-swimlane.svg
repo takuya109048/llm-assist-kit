@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 役割分担: 部署ごとに横の帯 (レーン) を分け、誰が何をするかを流れに沿って置く -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <g stroke="#b3b3b3" stroke-width="2">
+    <rect x="20" y="20" width="1060" height="130" fill="#fafafa"/>
+    <rect x="20" y="150" width="1060" height="130" fill="#ffffff"/>
+    <rect x="20" y="280" width="1060" height="140" fill="#fafafa"/>
+    <line x1="160" y1="20" x2="160" y2="420"/>
+  </g>
+  <g font-size="20" font-weight="700" fill="#666666" text-anchor="middle">
+    <text x="90" y="92">業務部門</text>
+    <text x="90" y="222">情報</text>
+    <text x="90" y="248">システム部</text>
+    <text x="90" y="357">ベンダー</text>
+  </g>
+  <g font-size="20" text-anchor="middle" fill="#222222">
+    <rect x="200" y="55" width="170" height="60" rx="8" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="285" y="92">要件を出す</text>
+    <rect x="420" y="185" width="170" height="60" rx="8" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="505" y="222">移行計画</text>
+    <rect x="640" y="320" width="170" height="60" rx="8" fill="#e8eef6" stroke="#1f4e8c" stroke-width="3"/>
+    <text x="725" y="357" fill="#1f4e8c" font-weight="700">移行の作業</text>
+    <rect x="640" y="185" width="170" height="60" rx="8" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="725" y="222">結果を確認</text>
+    <rect x="880" y="55" width="170" height="60" rx="8" fill="#1f4e8c"/>
+    <text x="965" y="92" fill="#ffffff" font-weight="700">受け入れ</text>
+  </g>
+  <g fill="none" stroke="#666666" stroke-width="3" marker-end="url(#arrow)">
+    <polyline points="370,85 505,85 505,185"/>
+    <polyline points="590,215 620,215 620,350 640,350"/>
+    <line x1="725" y1="320" x2="725" y2="245"/>
+    <polyline points="810,215 965,215 965,115"/>
+  </g>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 割合: 売上の内訳をドーナツで示す。いちばん大きい部分だけ濃い色にし、凡例に % を書く -->
+  <g stroke="#ffffff" stroke-width="3">
+    <path d="M200.0,80.0 A160,160 0 0 1 249.4,392.2 L227.8,325.6 A90,90 0 0 0 200.0,150.0 Z" fill="#1f4e8c"/>
+    <path d="M249.4,392.2 A160,160 0 0 1 40.0,240.0 L110.0,240.0 A90,90 0 0 0 227.8,325.6 Z" fill="#4f7fc0"/>
+    <path d="M40.0,240.0 A160,160 0 0 1 106.0,110.6 L147.1,167.2 A90,90 0 0 0 110.0,240.0 Z" fill="#86a3cc"/>
+    <path d="M106.0,110.6 A160,160 0 0 1 200.0,80.0 L200.0,150.0 A90,90 0 0 0 147.1,167.2 Z" fill="#c5d3e8"/>
+  </g>
+  <text x="200" y="236" font-size="20" fill="#666666" text-anchor="middle">売上</text>
+  <text x="200" y="268" font-size="26" font-weight="700" fill="#222222" text-anchor="middle">12 億円</text>
+  <g font-size="20" fill="#222222">
+    <rect x="390" y="132" width="22" height="22" fill="#1f4e8c"/><text x="420" y="150">家庭向け</text>
+    <text x="420" y="174" font-size="18" fill="#666666">45%</text>
+    <rect x="390" y="188" width="22" height="22" fill="#4f7fc0"/><text x="420" y="206">小規模事業者</text>
+    <text x="420" y="230" font-size="18" fill="#666666">30%</text>
+    <rect x="390" y="244" width="22" height="22" fill="#86a3cc"/><text x="420" y="262">教育機関</text>
+    <text x="420" y="286" font-size="18" fill="#666666">15%</text>
+    <rect x="390" y="300" width="22" height="22" fill="#c5d3e8"/><text x="420" y="318">その他</text>
+    <text x="420" y="342" font-size="18" fill="#666666">10%</text>
+  </g>
+</svg>

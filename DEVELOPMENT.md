@@ -50,6 +50,9 @@ Windows では実際のクリップボードへ書き込み、読み戻して日
   タイムライン・ガントチャート・マトリクス・組織図・棒グラフ・ピラミッド・影付きのカード・斜めの層・
   矢羽根・円グラフ・シーケンス図) を置いています。どれも `editable_pptx.py` で画像ではなく図形に
   なることを `tests/test_marp_svg_features.py` で確かめています
+- `examples/skill-examples/` に、SKILL.md の決まりに沿って LLM が作る想定で書いた 3 つの資料と 22 枚の図
+  (内容の関係ごとに違う形) を置いています。PPTX にしたとき警告が出ないこと、図が SKILL.md の見た目の原則
+  (文字は水平、大きさは 18 以上、枠の大きさ) を守っていることを `tests/test_marp_skill_examples.py` で確かめています
 - 見本だけに合わせた変換にならないよう、ほかのツールが書き出した SVG (`tests/svg_corpus/`。matplotlib・Mermaid の
   本物の出力と、Inkscape・Figma・draw.io・Illustrator の書き出しの癖をまねたもの) と、`tools/svg_fuzz.py` が
   乱数で組み合わせて作る SVG でも確かめています (`tests/test_marp_svg_corpus.py`・`tests/test_marp_svg_features.py`)。

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 時間: 大きな矢印の時間軸に、節目の旗を上下交互に立てる。いまの位置を赤で示す -->
+  <polygon points="20,200 1010,200 1010,180 1080,220 1010,260 1010,240 20,240" fill="#e8eef6"/>
+  <g stroke="#86a3cc" stroke-width="2">
+    <line x1="120" y1="200" x2="120" y2="110"/>
+    <line x1="340" y1="240" x2="340" y2="330"/>
+    <line x1="560" y1="200" x2="560" y2="110"/>
+    <line x1="780" y1="240" x2="780" y2="330"/>
+    <line x1="960" y1="200" x2="960" y2="110"/>
+  </g>
+  <g font-size="20" text-anchor="middle">
+    <rect x="40" y="50" width="160" height="60" rx="8" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="120" y="76" fill="#666666" font-size="18">4月</text>
+    <text x="120" y="100" fill="#222222">計画の承認</text>
+    <rect x="260" y="330" width="160" height="60" rx="8" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="340" y="356" fill="#666666" font-size="18">6月</text>
+    <text x="340" y="380" fill="#222222">試験移行</text>
+    <rect x="480" y="50" width="160" height="60" rx="8" fill="#ffffff" stroke="#d32f2f" stroke-width="3"/>
+    <text x="560" y="76" fill="#d32f2f" font-size="18">9月 (いま)</text>
+    <text x="560" y="100" fill="#d32f2f" font-weight="700">本番リハーサル</text>
+    <rect x="700" y="330" width="160" height="60" rx="8" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="780" y="356" fill="#666666" font-size="18">11月</text>
+    <text x="780" y="380" fill="#222222">本番移行</text>
+    <rect x="880" y="50" width="160" height="60" rx="8" fill="#1f4e8c"/>
+    <text x="960" y="76" fill="#ffffff" font-size="18">翌年 1月</text>
+    <text x="960" y="100" fill="#ffffff" font-weight="700">旧システム停止</text>
+  </g>
+  <g>
+    <circle cx="120" cy="220" r="10" fill="#1f4e8c"/>
+    <circle cx="340" cy="220" r="10" fill="#1f4e8c"/>
+    <circle cx="560" cy="220" r="12" fill="#d32f2f"/>
+    <circle cx="780" cy="220" r="10" fill="#ffffff" stroke="#1f4e8c" stroke-width="3"/>
+    <circle cx="960" cy="220" r="10" fill="#ffffff" stroke="#1f4e8c" stroke-width="3"/>
+  </g>
+</svg>

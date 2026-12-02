@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 2 つの軸での位置づけ: 価格と機能の軸に各社を置く。円の大きさは売上。軸の名前は横書き -->
+  <defs>
+    <marker id="axis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <line x1="70" y1="420" x2="540" y2="420" stroke="#666666" stroke-width="2" marker-end="url(#axis)"/>
+  <line x1="70" y1="420" x2="70" y2="40" stroke="#666666" stroke-width="2" marker-end="url(#axis)"/>
+  <g font-size="18" fill="#666666">
+    <text x="540" y="452" text-anchor="end">価格が高い</text>
+    <text x="80" y="452">安い</text>
+    <text x="84" y="44">機能が多い</text>
+  </g>
+  <line x1="305" y1="60" x2="305" y2="410" stroke="#e0e0e0" stroke-width="2" stroke-dasharray="6 6"/>
+  <line x1="80" y1="240" x2="530" y2="240" stroke="#e0e0e0" stroke-width="2" stroke-dasharray="6 6"/>
+  <g font-size="18" text-anchor="middle" fill="#222222">
+    <circle cx="430" cy="110" r="46" fill="#b3b3b3" fill-opacity="0.6"/>
+    <text x="430" y="116">A 社</text>
+    <circle cx="420" cy="330" r="34" fill="#b3b3b3" fill-opacity="0.6"/>
+    <text x="420" y="336">B 社</text>
+    <circle cx="170" cy="340" r="52" fill="#b3b3b3" fill-opacity="0.6"/>
+    <text x="170" y="346">C 社</text>
+    <circle cx="210" cy="130" r="40" fill="#1f4e8c"/>
+    <text x="210" y="136" font-weight="700" fill="#ffffff">自社</text>
+  </g>
+  <text x="258" y="80" font-size="18" font-weight="700" fill="#1f4e8c">安くて多機能</text>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 順序: 今の問い合わせ対応の 5 つの段階と、それぞれにかかる時間。いちばん時間がかかる段階を赤にする -->
+  <g font-size="24" font-weight="700" text-anchor="middle">
+    <path d="M20,110 H210 L250,170 L210,230 H20 Z" fill="#e8eef6"/>
+    <text x="135" y="179" fill="#1f4e8c">受付</text>
+    <path d="M225,110 H415 L455,170 L415,230 H225 L265,170 Z" fill="#e8eef6"/>
+    <text x="350" y="179" fill="#1f4e8c">振り分け</text>
+    <path d="M430,110 H620 L660,170 L620,230 H430 L470,170 Z" fill="#d32f2f"/>
+    <text x="555" y="179" fill="#ffffff">調査</text>
+    <path d="M635,110 H825 L865,170 L825,230 H635 L675,170 Z" fill="#e8eef6"/>
+    <text x="760" y="179" fill="#1f4e8c">回答作成</text>
+    <path d="M840,110 H1030 L1070,170 L1030,230 H840 L880,170 Z" fill="#e8eef6"/>
+    <text x="965" y="179" fill="#1f4e8c">送信</text>
+  </g>
+  <g font-size="22" fill="#666666" text-anchor="middle">
+    <text x="135" y="275">10 分</text>
+    <text x="350" y="275">30 分</text>
+    <text x="555" y="275" fill="#d32f2f" font-weight="700">2 時間</text>
+    <text x="760" y="275">1 時間</text>
+    <text x="965" y="275">10 分</text>
+  </g>
+  <line x1="20" y1="320" x2="1070" y2="320" stroke="#b3b3b3" stroke-width="2"/>
+  <text x="545" y="375" font-size="26" font-weight="700" fill="#222222" text-anchor="middle">1 件あたり 合計 約 4 時間</text>
+</svg>

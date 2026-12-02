@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 構成: 利用する人・社内のしくみ・データの 3 つの層に分け、つながりを線で示す -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <!-- 層の帯と名前 -->
+  <g font-size="20" font-weight="700" fill="#666666">
+    <rect x="20" y="20" width="1060" height="110" rx="8" fill="#fafafa"/>
+    <text x="40" y="82">使う人</text>
+    <rect x="20" y="160" width="1060" height="120" rx="8" fill="#f3f5f8"/>
+    <text x="40" y="227">社内のしくみ</text>
+    <rect x="20" y="310" width="1060" height="110" rx="8" fill="#fafafa"/>
+    <text x="40" y="372">データ</text>
+  </g>
+  <g font-size="22" text-anchor="middle" fill="#222222">
+    <rect x="260" y="40" width="180" height="70" rx="10" fill="#ffffff" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="350" y="83">社員</text>
+    <rect x="700" y="40" width="180" height="70" rx="10" fill="#ffffff" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="790" y="83">担当者</text>
+    <rect x="240" y="185" width="220" height="70" rx="10" fill="#ffffff" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="350" y="228">チャット画面</text>
+    <rect x="680" y="185" width="220" height="70" rx="10" fill="#e8eef6" stroke="#1f4e8c" stroke-width="3"/>
+    <text x="790" y="228" font-weight="700" fill="#1f4e8c">AI 回答エンジン</text>
+    <rect x="240" y="330" width="220" height="70" rx="10" fill="#ffffff" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="350" y="373">FAQ・社内規程</text>
+    <rect x="680" y="330" width="220" height="70" rx="10" fill="#ffffff" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="790" y="373">問い合わせ履歴</text>
+  </g>
+  <g fill="none" stroke="#666666" stroke-width="3">
+    <line x1="350" y1="110" x2="350" y2="185" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <line x1="460" y1="220" x2="680" y2="220" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <line x1="790" y1="185" x2="790" y2="110" marker-end="url(#arrow)"/>
+    <line x1="790" y1="255" x2="790" y2="330" marker-end="url(#arrow)"/>
+    <polyline points="680,245 560,245 560,365 460,365" marker-end="url(#arrow)" stroke-dasharray="10 8"/>
+  </g>
+  <g font-size="18" fill="#666666">
+    <text x="805" y="153">確認</text>
+    <text x="805" y="300">記録</text>
+    <text x="575" y="310">検索</text>
+  </g>
+</svg>

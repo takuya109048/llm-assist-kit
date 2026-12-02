@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 比較: 今までとこれからを左右に並べ、違いだけ色を変える。間の大きな矢印は形 (polygon) で描く -->
+  <rect x="20" y="30" width="440" height="380" rx="14" fill="#f3f5f8"/>
+  <rect x="20" y="30" width="440" height="70" rx="14" fill="#b3b3b3"/>
+  <text x="240" y="75" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">今まで</text>
+  <rect x="640" y="30" width="440" height="380" rx="14" fill="#e8eef6"/>
+  <rect x="640" y="30" width="440" height="70" rx="14" fill="#1f4e8c"/>
+  <text x="860" y="75" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">これから</text>
+  <polygon points="490,180 560,180 560,150 610,220 560,290 560,260 490,260" fill="#86a3cc"/>
+  <g font-size="22" fill="#222222">
+    <circle cx="60" cy="162" r="8" fill="#b3b3b3"/><text x="82" y="170">電話とメールで受付</text>
+    <circle cx="60" cy="242" r="8" fill="#b3b3b3"/><text x="82" y="250">担当者が毎回調べる</text>
+    <circle cx="60" cy="322" r="8" fill="#b3b3b3"/><text x="82" y="330">回答まで 半日</text>
+    <circle cx="680" cy="162" r="8" fill="#1f4e8c"/><text x="702" y="170">チャットで 24 時間受付</text>
+    <circle cx="680" cy="242" r="8" fill="#1f4e8c"/><text x="702" y="250">AI が回答案を作る</text>
+    <circle cx="680" cy="322" r="8" fill="#1f4e8c"/><text x="702" y="330">回答まで <tspan fill="#1f4e8c" font-weight="700">数分</tspan></text>
+  </g>
+</svg>

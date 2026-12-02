@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 階層: プロジェクトの体制。上から下への木で、役割の下に人数を補足で書く -->
+  <g fill="none" stroke="#666666" stroke-width="2">
+    <path d="M550,100 V140 M550,140 V170"/>
+    <path d="M550,240 V280 M200,280 H900 M200,280 V310 M550,280 V310 M900,280 V310"/>
+  </g>
+  <g text-anchor="middle">
+    <rect x="430" y="30" width="240" height="70" rx="10" fill="#1f4e8c"/>
+    <text x="550" y="74" font-size="24" font-weight="700" fill="#ffffff">プロジェクト責任者</text>
+    <rect x="450" y="170" width="200" height="70" rx="10" fill="#e8eef6" stroke="#1f4e8c" stroke-width="3"/>
+    <text x="550" y="213" font-size="24" font-weight="700" fill="#1f4e8c">事務局</text>
+    <g font-size="22" fill="#222222">
+      <rect x="100" y="310" width="200" height="90" rx="10" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="200" y="350">業務チーム</text>
+      <text x="200" y="382" font-size="18" fill="#666666">各部の代表 5 名</text>
+      <rect x="450" y="310" width="200" height="90" rx="10" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="350">システムチーム</text>
+      <text x="550" y="382" font-size="18" fill="#666666">情報システム部 3 名</text>
+      <rect x="800" y="310" width="200" height="90" rx="10" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="900" y="350">教育チーム</text>
+      <text x="900" y="382" font-size="18" fill="#666666">人事部 2 名</text>
+    </g>
+  </g>
+  <text x="680" y="130" font-size="18" fill="#666666">週 1 回 報告</text>
+</svg>

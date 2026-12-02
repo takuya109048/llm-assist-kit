@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 原因と結果: 右の結果 (移行の遅れ) に向かう背骨に、4 つの分類の原因を骨として付ける。文字は横書き -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f4e8c"/>
+    </marker>
+  </defs>
+  <line x1="40" y1="220" x2="840" y2="220" stroke="#1f4e8c" stroke-width="5" marker-end="url(#arrow)"/>
+  <rect x="860" y="170" width="220" height="100" rx="10" fill="#d32f2f"/>
+  <text x="970" y="230" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">移行の遅れ</text>
+  <g stroke="#86a3cc" stroke-width="3">
+    <line x1="200" y1="70" x2="290" y2="220"/>
+    <line x1="560" y1="70" x2="650" y2="220"/>
+    <line x1="200" y1="370" x2="290" y2="220"/>
+    <line x1="560" y1="370" x2="650" y2="220"/>
+  </g>
+  <g font-size="22" font-weight="700" fill="#1f4e8c" text-anchor="middle">
+    <text x="190" y="55">人</text>
+    <text x="550" y="55">データ</text>
+    <text x="190" y="402">手順</text>
+    <text x="550" y="402">環境</text>
+  </g>
+  <g font-size="18" fill="#222222">
+    <text x="240" y="118">担当者が兼務</text>
+    <text x="260" y="168">引き継ぎ不足</text>
+    <text x="600" y="118">重複した顧客</text>
+    <text x="620" y="168">文字コードの違い</text>
+    <text x="260" y="290">手順書が古い</text>
+    <text x="240" y="340">確認の回数が多い</text>
+    <text x="620" y="290">検証環境が 1 つ</text>
+    <text x="600" y="340">夜間しか止められない</text>
+  </g>
+</svg>
