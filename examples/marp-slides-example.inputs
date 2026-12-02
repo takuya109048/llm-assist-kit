@@ -1,9 +1,9 @@
 # examples/marp-slides-example.pptx を作った元 (tools/build_examples.py が書く)
 758e5a1efd4d9e806e87b3c4786a989b2cea51e6afcb9b44cb7656b89fcb2059  skills/marp-slides/example.md
-ec4ab42f5bb143745a4c773fbce114ae646b7d13337742750a644d3edc2e744a  skills/marp-slides/theme.css
+ccbb3236d987f6b3a8dba1de4c2284e6a33ee2714649ac798898093d7e4299ce  skills/marp-slides/theme.css
 927ccc50ff5e16ce929b7e2ee122e1d833f595128ca877b4760a75504b36f176  skills/marp-slides/build.py
-b58f56cfe9aca4371e964d18e7fced4dfe4afc406b4db28c70137c8354d0789c  skills/marp-slides/editable_pptx.py
+d8950519baa8eefa2269380f483c7c5000711918b621ab90e52c8f4f0ad05b43  skills/marp-slides/editable_pptx.py
 724322d3be7cbf0b3d9fc5a266fa997eb635c31b4328d448e7f5220ed42c1b07  skills/marp-slides/assets/background.png
-00527ea3f176377ce4bebdc8f722ce5f5bc8435650532a14d152eeead9fc5147  skills/marp-slides/assets/example-flow.svg
+e850914846ba7baef45f304335dbd48042e9bf6464fdf7cdd10b24fe261ed810  skills/marp-slides/assets/example-flow.svg
 f462ed6b6503e02b028327ea40e634cf7d0941049cf779cb5aba90546102d317  skills/marp-slides/assets/logo.png
 b912aa3758afa107a556f536474918622297c02d8f6a2563809e6d54ecf022df  skills/marp-slides/assets/placeholder.svg

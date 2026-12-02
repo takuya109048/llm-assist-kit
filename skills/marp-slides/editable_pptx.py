@@ -54,6 +54,12 @@ BODY_TOP = HEADER_H + BODY_GAP_TOP
 BODY_BOTTOM = SLIDE_H - (FOOTER_H + BODY_GAP_BOTTOM)
 BODY_LEFT = SIDE
 BODY_W = SLIDE_W - 2 * SIDE
+# section.image の本文: 上下は線との間を狭くし (--kit-image-gap)、左右は線の端まで広げる
+IMAGE_GAP_Y = 8  # --kit-image-gap
+IMAGE_BODY_LEFT = LINE_INSET
+IMAGE_BODY_W = SLIDE_W - 2 * LINE_INSET
+IMAGE_BODY_TOP = HEADER_H + IMAGE_GAP_Y
+IMAGE_BODY_BOTTOM = SLIDE_H - (FOOTER_H + IMAGE_GAP_Y)
 COLS_GAP = 64  # section.cols の column-gap
 IMAGE_W = SLIDE_W * 0.46  # section.image-right / image-left の --kit-image-w
 IMAGE_GAP = 32  # 画像とテキストの間
@@ -3939,9 +3945,22 @@ class Layout:
     def centered_column(
         self, blocks: list[Block], layout: str, shapes: list[Shape]
     ) -> None:
-        """table / image: 本文を縦に並べ、全体を上下の真ん中に置く (余白は重ねない)"""
+        """table / image: 本文を縦に並べ、全体を上下の真ん中に置く (余白は重ねない)
+
+        image は本文の余白を狭くし、SVG の図は枠いっぱいに拡大する (theme.css と同じ)
+        """
         ctx = Context(26, 1.5, TEXT, center=True, flex=True, layout=layout)
-        avail = BODY_BOTTOM - BODY_TOP
+        if layout == "image":
+            left, width = IMAGE_BODY_LEFT, IMAGE_BODY_W
+            body_top, body_bottom = IMAGE_BODY_TOP, IMAGE_BODY_BOTTOM
+        else:
+            left, width, body_top, body_bottom = (
+                BODY_LEFT,
+                BODY_W,
+                BODY_TOP,
+                BODY_BOTTOM,
+            )
+        avail = body_bottom - body_top
         items: list[tuple[Block, float, float, float]] = []  # (ブロック, 上, 高さ, 下)
         image_index = None
         for n, block in enumerate(blocks):
@@ -3953,34 +3972,35 @@ class Layout:
                 top = bottom = 0.0
                 h = 0.0
             elif is_text(block):
-                _, h = text_paras(block, ctx, BODY_W)
+                _, h = text_paras(block, ctx, width)
             elif isinstance(block, Table):
-                tbl = self.table(block, 0, 0, BODY_W, ctx)
+                tbl = self.table(block, 0, 0, width, ctx)
                 h = sum(tbl.row_heights) + 1
             else:
-                h = self.place_block(block, 0, 0, BODY_W, ctx, [])
+                h = self.place_block(block, 0, 0, width, ctx, [])
             items.append((block, top, h, bottom))
         used = sum(t + h + b for _, t, h, b in items)
         if image_index is not None:
             block, t, _, b = items[image_index]
             items[image_index] = (block, t, max(avail - used, 0.0), b)
             used = avail
-        y = BODY_TOP + (avail - used) / 2
+        y = body_top + (avail - used) / 2
         for block, top, h, bottom in items:
             y += top
             if isinstance(block, Image) and layout == "image":
                 path = self.resolve(block.src)
                 if path:
                     iw, ih = image_size(path)
-                    box = contain(BODY_LEFT, y, BODY_W, h, iw, ih)
+                    svg = path.suffix.lower() == ".svg"
+                    box = contain(left, y, width, h, iw, ih, upscale=svg)
                     shapes.append(self.figure(path, *box, block.alt))
             elif is_text(block):
-                paras, _ = text_paras(block, ctx, BODY_W)
-                shapes.append(TextBox(BODY_LEFT, y, BODY_W, h, paras))
+                paras, _ = text_paras(block, ctx, width)
+                shapes.append(TextBox(left, y, width, h, paras))
             elif isinstance(block, Table):
-                shapes.append(self.table(block, BODY_LEFT, y, BODY_W, ctx))
+                shapes.append(self.table(block, left, y, width, ctx))
             else:
-                self.place_block(block, BODY_LEFT, y, BODY_W, ctx, shapes)
+                self.place_block(block, left, y, width, ctx, shapes)
             y += h + bottom
 
 
