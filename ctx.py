@@ -25,6 +25,7 @@ import argparse
 import ctypes
 import fnmatch
 import functools
+import html
 import io
 import locale
 import os
@@ -810,8 +811,42 @@ def win32_dlls() -> tuple[ctypes.CDLL, ctypes.CDLL]:
     raise OSError("Windows 専用です")
 
 
+def clipboard_html(text: str) -> bytes:
+    """クリップボードの "HTML Format" (CF_HTML) 用のバイト列を作る
+
+    Web のリッチな入力欄 (ProseMirror / TipTap など) は、プレーンテキストを貼ると
+    連続した改行を 1 つにまとめるため空行が消える。HTML も一緒に置いておけば
+    そちらが使われるので、1 行を 1 段落にし、空行は空の段落として残す。
+    """
+    lines = re.split(r"\r\n|\r|\n", text)
+    if len(lines) > 1 and lines[-1] == "":
+        lines.pop()  # 末尾の改行で余分な空段落を作らない
+    style = "margin:0;white-space:pre-wrap"
+    fragment = "".join(
+        f'<p style="{style}">{html.escape(line, quote=False) or "<br>"}</p>'
+        for line in lines
+    ).encode("utf-8")
+    header = (
+        "Version:0.9\r\n"
+        "StartHTML:{:010d}\r\nEndHTML:{:010d}\r\n"
+        "StartFragment:{:010d}\r\nEndFragment:{:010d}\r\n"
+    )
+    prefix = b'<html><head><meta charset="utf-8"></head><body><!--StartFragment-->'
+    suffix = b"<!--EndFragment--></body></html>"
+    head_len = len(header.format(0, 0, 0, 0).encode("ascii"))
+    start_frag = head_len + len(prefix)
+    end_frag = start_frag + len(fragment)
+    end_html = end_frag + len(suffix)
+    head = header.format(head_len, end_html, start_frag, end_frag).encode("ascii")
+    return head + prefix + fragment + suffix
+
+
 def _copy_windows(text: str) -> None:
-    """Win32 API で CF_UNICODETEXT として直接書き込む (日本語も文字化けしない)"""
+    """Win32 API で直接書き込む (日本語も文字化けしない)
+
+    CF_UNICODETEXT に加えて "HTML Format" も置く (理由は clipboard_html を参照)。
+    メモ帳などのテキストエディターは CF_UNICODETEXT を使う。
+    """
     from ctypes import wintypes
 
     CF_UNICODETEXT = 13
@@ -824,6 +859,8 @@ def _copy_windows(text: str) -> None:
     user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
     user32.SetClipboardData.restype = wintypes.HANDLE
     user32.CloseClipboard.restype = wintypes.BOOL
+    user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
     kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
     kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
     kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
@@ -832,6 +869,19 @@ def _copy_windows(text: str) -> None:
     kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
 
     data = text.replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+    html_data = clipboard_html(text) + b"\0"
+    cf_html = user32.RegisterClipboardFormatW("HTML Format")
+
+    def put(fmt: int, payload: bytes) -> None:
+        h = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+        if not h:
+            raise OSError("GlobalAlloc に失敗しました")
+        ptr = kernel32.GlobalLock(h)
+        ctypes.memmove(ptr, payload, len(payload))
+        kernel32.GlobalUnlock(h)
+        if not user32.SetClipboardData(fmt, h):
+            kernel32.GlobalFree(h)
+            raise OSError("SetClipboardData に失敗しました")
 
     for _ in range(10):  # 他プロセスが掴んでいる場合に備えてリトライ
         if user32.OpenClipboard(None):
@@ -841,15 +891,9 @@ def _copy_windows(text: str) -> None:
         raise OSError("クリップボードを開けませんでした")
     try:
         user32.EmptyClipboard()
-        h = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
-        if not h:
-            raise OSError("GlobalAlloc に失敗しました")
-        ptr = kernel32.GlobalLock(h)
-        ctypes.memmove(ptr, data, len(data))
-        kernel32.GlobalUnlock(h)
-        if not user32.SetClipboardData(CF_UNICODETEXT, h):
-            kernel32.GlobalFree(h)
-            raise OSError("SetClipboardData に失敗しました")
+        put(CF_UNICODETEXT, data)
+        if cf_html:
+            put(cf_html, html_data)
     finally:
         user32.CloseClipboard()
 
