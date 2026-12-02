@@ -428,8 +428,8 @@ def test_example_flow_svg_follows_the_skill_rules():
 
     path = SKILL / "assets" / "example-flow.svg"
     root = ElementTree.parse(path).getroot()
-    assert (root.get("width"), root.get("height")) == ("1100", "440")
-    assert root.get("viewBox") == "0 0 1100 440"
+    assert (root.get("width"), root.get("height")) == ("1200", "480")
+    assert root.get("viewBox") == "0 0 1200 480"
     allowed = {"rect", "line", "polyline", "polygon", "circle", "path", "text"}
     allowed |= {"defs", "marker"}  # 矢じり (PowerPoint では線の矢印になる)
     tags = {el.tag.split("}")[-1] for el in root.iter()} - {"svg"}

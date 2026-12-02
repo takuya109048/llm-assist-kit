@@ -186,8 +186,9 @@ MEASURED = [
     (6, "社内ポータルから", 108.0, 305.0),
     (7, "一次回答", 676.8, 264.5),
     (7, "難しい質問は要点", 676.8, 420.5),
-    (9, "問い合わせ対応シ", 56.0, 88.0),
-    (9, "社内ポータル・A", 56.0, 619.0),
+    # image は本文の余白が狭い (左右は線の端、上下は線から 8px)
+    (9, "問い合わせ対応シ", 24.0, 76.0),
+    (9, "社内ポータル・A", 24.0, 627.0),
     (10, "工数の削減分で、", 108.0, 459.0),
     (1, "情報システム部", 96.0, 388.0),
 ]
@@ -504,12 +505,44 @@ def test_normal_table_fits_its_text():
 
 
 def test_image_layout_places_the_svg_figure():
-    """image クラスの図 (1100x440 の SVG) は、小見出しと説明の間 (高さ 470.5) の真ん中に、
-    そのままの大きさで置く (Chromium: x 90、y 152.8)"""
+    """image クラスの図 (1200x480 の SVG) は、小見出しと説明の間 (1232x490.5) いっぱいに
+    縦横比を保って拡大して置く (Chromium の object-fit: contain: x 26.9、y 125.5)"""
     page = pages_of()[8]
     [fig] = [s for s in page.shapes if s.name == "図"]
     assert isinstance(fig, ep.Drawing)  # PowerPoint の図形のグループになる
-    assert (round(fig.x, 1), round(fig.y, 1), fig.w, fig.h) == (90.0, 152.8, 1100, 440)
+    box = (round(fig.x, 1), round(fig.y, 1), round(fig.w, 1), round(fig.h, 1))
+    assert box == (26.9, 125.5, 1226.2, 490.5)
+
+
+def test_image_layout_figure_only_fills_the_body(tmp_path: Path):
+    """図だけの image スライドは、ヘッダーとフッターの線の間 (1232x584) いっぱいに拡大する
+    (Chromium: x 25.3、y 76、1229.5x584)。写真などの画像は元の大きさより大きくしない"""
+    (tmp_path / "assets").mkdir()
+    flow = (ep.Path(ep.__file__).parent / "assets" / "example-flow.svg").read_text(
+        encoding="utf-8"
+    )
+    (tmp_path / "assets" / "fig.svg").write_text(
+        flow.replace(
+            '"1200" height="480" viewBox="0 0 1200 480"',
+            '"1200" height="570" viewBox="0 0 1200 570"',
+        ),
+        encoding="utf-8",
+    )
+    png = ep.Path(ep.__file__).parent / "assets" / "logo.png"
+    (tmp_path / "assets" / "photo.png").write_bytes(png.read_bytes())
+    md = tmp_path / "s.md"
+    md.write_text(
+        "---\nmarp: true\n---\n\n<!-- _class: image -->\n\n## 図だけ\n\n"
+        "![](assets/fig.svg)\n\n---\n\n<!-- _class: image -->\n\n## 写真\n\n"
+        "![](assets/photo.png)\n",
+        encoding="utf-8",
+    )
+    fig_page, photo_page = pages_of(md)
+    [fig] = [s for s in fig_page.shapes if s.name == "図"]
+    box = (round(fig.x, 1), round(fig.y, 1), round(fig.w, 1), round(fig.h, 1))
+    assert box == (25.3, 76.0, 1229.5, 584.0)
+    [photo] = [s for s in photo_page.shapes if isinstance(s, ep.Picture)]
+    assert (photo.w, photo.h) == ep.image_size(tmp_path / "assets" / "photo.png")
 
 
 @pytest.mark.parametrize(

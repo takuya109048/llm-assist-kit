@@ -77,7 +77,14 @@ def test_figure_follows_the_skill(path: Path):
     root = ElementTree.parse(path).getroot()
     # 大きさは置き場所 (image / image-right・image-left) に合わせ、viewBox と同じ
     size = (root.get("width"), root.get("height"))
-    assert size in (("1100", "440"), ("560", "480"))
+    # 1100x440 は、image の図を枠いっぱいに拡大する前の大きさ (今も使える)
+    assert size in (
+        ("1200", "480"),
+        ("1200", "520"),
+        ("1200", "570"),
+        ("1100", "440"),
+        ("560", "480"),
+    )
     assert root.get("viewBox") == f"0 0 {size[0]} {size[1]}"
     up = parents(root)
     for text in root.iter(f"{SVG}text"):
