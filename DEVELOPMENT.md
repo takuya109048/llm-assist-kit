@@ -50,6 +50,10 @@ Windows では実際のクリップボードへ書き込み、読み戻して日
   タイムライン・ガントチャート・マトリクス・組織図・棒グラフ・ピラミッド・影付きのカード・斜めの層・
   矢羽根・円グラフ・シーケンス図) を置いています。どれも `editable_pptx.py` で画像ではなく図形に
   なることを `tests/test_marp_svg_features.py` で確かめています
+- 見本だけに合わせた変換にならないよう、ほかのツールが書き出した SVG (`tests/svg_corpus/`。matplotlib・Mermaid の
+  本物の出力と、Inkscape・Figma・draw.io・Illustrator の書き出しの癖をまねたもの) と、`tools/svg_fuzz.py` が
+  乱数で組み合わせて作る SVG でも確かめています (`tests/test_marp_svg_corpus.py`・`tests/test_marp_svg_features.py`)。
+  `python tools/svg_fuzz.py -n 40` で `.build/fuzz/` に作り、下の見比べのツールに渡せます
 - 変換を変えたら `python tools/svg_pptx_preview.py` (ファイルを指定することもできる) で、ブラウザ (Chromium) で
   描いた SVG と、PPTX を LibreOffice で描いたものを並べた画像を `.build/svg/` に作り、目で見比べます。
   ぼかした 2 つの画像の違いも数で出します (LibreOffice・pdftoppm・ImageMagick・Node.js の Playwright が必要)

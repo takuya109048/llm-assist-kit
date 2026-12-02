@@ -210,10 +210,11 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
   `image` (真ん中に大きな画像)、`center` (ど真ん中に大きめのテキスト) を選べます
 - 文字の色分け: Markdown の中に `<span class="red">言葉</span>` と書く (`red`・`blue`・`green`・`orange`・`gray`)。
   Marp CLI には `--html` を付けて書き出し、VS Code のプレビューも `markdown.marp.enableHtml` を有効にする (`slideinit` が設定する)
-- フロー図・構成図などは、ユーザーが求めたとき、または図のほうが伝わると LLM が判断したときに、
+- 図 (流れ・分岐・循環・階層・構成・時間・量など) は、ユーザーが求めたとき、または図のほうが伝わると LLM が判断したときに、
   LLM が SVG ファイル (`slides/assets/<名前>.svg`) をスライドと同じパッチで作り、
-  画像のレイアウト (`image` / `image-right` / `image-left`) に貼ります。大きさ・色・使える要素の決まりは
-  [SKILL.md](skills/marp-slides/SKILL.md) に、見本は [`example-flow.svg`](skills/marp-slides/assets/example-flow.svg) にあります。
+  画像のレイアウト (`image` / `image-right` / `image-left`) に貼ります。図の形は決まった型ではなく、内容の関係に合わせて選びます。
+  形の選び方・見た目の原則 (文字は水平に書くなど)・使える要素は [SKILL.md](skills/marp-slides/SKILL.md) に、
+  書き方の参考は [`example-flow.svg`](skills/marp-slides/assets/example-flow.svg) にあります。
   `slidepptx` の PowerPoint では、図は箱・矢印・文字・画像の図形のグループになり、そのまま編集できます。
   回転・斜めの変形、`<use>`、`<style>` の class、グラデーション、影、点線の形、縦書きなども図形のまま再現します
   (`<foreignObject>`・`mask`・模様の塗りなど、図形にできないものを含む図は SVG の画像のまま入ります)
