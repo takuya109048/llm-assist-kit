@@ -567,6 +567,63 @@ def test_main_copies_full_context(project: Project, monkeypatch: pytest.MonkeyPa
     assert "### a.py" in copied[0]
 
 
+def parse_cf_html(data: bytes) -> tuple[dict[str, int], str]:
+    """CF_HTML のヘッダーの位置情報と、それが指す断片を返す"""
+    head = dict(
+        line.split(":", 1)
+        for line in data.split(b"<", 1)[0].decode("ascii").splitlines()
+    )
+    pos = {k: int(v) for k, v in head.items() if k != "Version"}
+    frag = data[pos["StartFragment"] : pos["EndFragment"]].decode("utf-8")
+    return pos, frag
+
+
+def test_clipboard_html_keeps_blank_lines():
+    """空行は空の段落になり、連続した空行も消えない"""
+    data = ctx.clipboard_html("あ\n\n\n  <b>&\n")
+    pos, frag = parse_cf_html(data)
+    p = '<p style="margin:0;white-space:pre-wrap">'
+    assert frag == (f"{p}あ</p>{p}<br></p>{p}<br></p>{p}  &lt;b&gt;&amp;</p>")
+    assert data[pos["StartHTML"] :].startswith(b"<html>")
+    assert pos["EndHTML"] == len(data)
+    assert data[: pos["StartFragment"]].endswith(b"<!--StartFragment-->")
+    assert data[pos["EndFragment"] :].startswith(b"<!--EndFragment-->")
+
+
+def test_clipboard_html_crlf_and_single_line():
+    _, frag = parse_cf_html(ctx.clipboard_html("a\r\n\r\nb"))
+    assert frag.count("<p ") == 3 and "<br>" in frag
+    _, frag = parse_cf_html(ctx.clipboard_html(""))
+    assert frag.endswith("<br></p>")
+
+
+def read_windows_html_clipboard() -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    user32, kernel32 = ctx.win32_dlls()
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    fmt = user32.RegisterClipboardFormatW("HTML Format")
+    if not user32.OpenClipboard(None):
+        raise OSError("OpenClipboard failed")
+    try:
+        h = user32.GetClipboardData(fmt)
+        ptr = kernel32.GlobalLock(h)
+        try:
+            return ctypes.string_at(ptr)
+        finally:
+            kernel32.GlobalUnlock(h)
+    finally:
+        user32.CloseClipboard()
+
+
 def read_windows_clipboard() -> str:
     import ctypes
     from ctypes import wintypes
@@ -632,3 +689,12 @@ def test_prompt_file_comments_are_stripped(tmp_path: Path):
     prompt, path = ctx.load_prompt(tmp_path, args)
     assert prompt == "規則\n"
     assert path == tmp_path / "AGENTS.md"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 専用")
+def test_windows_clipboard_has_html_with_blank_lines():
+    """Web の入力欄向けに "HTML Format" も置かれ、空行が段落として残る"""
+    ctx.copy_to_clipboard("一行目\n\n三行目\n")
+    _, frag = parse_cf_html(read_windows_html_clipboard())
+    assert frag.count("<p ") == 3
+    assert "<br></p>" in frag and "三行目" in frag

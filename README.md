@@ -18,6 +18,8 @@ LLM はコマンドを実行できないので、スクリプトは自分で Pow
 - 標準ライブラリのみ (Python 3.11+)、`pip install` 不要
 - Windows では Win32 API で直接クリップボードへ書き込むので日本語も文字化けしません
   (macOS: `pbcopy`、Linux: `wl-copy` / `xclip` / `xsel`、WSL: `clip.exe`)
+- Windows では HTML 形式も一緒にコピーするので、空行をまとめてしまう Web のチャット欄
+  (リッチテキストの入力欄) に貼っても空行が消えません
 
 ### セットアップ
 
