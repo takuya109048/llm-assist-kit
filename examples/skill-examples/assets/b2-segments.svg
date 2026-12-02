@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 重なり: 3 つの顧客層を半透明の円で重ね、すべてに当てはまる層を狙いとして示す -->
+  <circle cx="200" cy="180" r="130" fill="#4f7fc0" fill-opacity="0.3" stroke="#4f7fc0" stroke-width="2"/>
+  <circle cx="360" cy="180" r="130" fill="#86a3cc" fill-opacity="0.35" stroke="#86a3cc" stroke-width="2"/>
+  <circle cx="280" cy="310" r="130" fill="#c5d3e8" fill-opacity="0.6" stroke="#1f4e8c" stroke-width="2"/>
+  <g font-size="22" fill="#222222" text-anchor="middle">
+    <text x="150" y="150">在宅勤務</text>
+    <text x="410" y="150">30 代</text>
+    <text x="280" y="400">共働き</text>
+  </g>
+  <circle cx="280" cy="230" r="34" fill="#1f4e8c"/>
+  <text x="280" y="237" font-size="18" font-weight="700" fill="#ffffff" text-anchor="middle">狙い</text>
+  <text x="280" y="466" font-size="18" fill="#666666" text-anchor="middle">3 つが重なる層: 約 120 万世帯</text>
+</svg>

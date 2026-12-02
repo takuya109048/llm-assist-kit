@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 推移: 5 年の売上を折れ線で比べる。自社はテーマの色、市場平均は灰色の点線。最後の値を強調する -->
+  <g stroke="#e0e0e0" stroke-width="1">
+    <line x1="100" y1="380" x2="1000" y2="380"/>
+    <line x1="100" y1="284" x2="1000" y2="284"/>
+    <line x1="100" y1="188" x2="1000" y2="188"/>
+    <line x1="100" y1="92" x2="1000" y2="92"/>
+  </g>
+  <g font-size="18" fill="#666666" text-anchor="end">
+    <text x="88" y="386">0</text>
+    <text x="88" y="290">4</text>
+    <text x="88" y="194">8</text>
+    <text x="88" y="98">12</text>
+  </g>
+  <text x="20" y="40" font-size="18" fill="#666666">売上 (億円)</text>
+  <g font-size="20" fill="#222222" text-anchor="middle">
+    <text x="150" y="420">2022</text>
+    <text x="360" y="420">2023</text>
+    <text x="570" y="420">2024</text>
+    <text x="780" y="420">2025</text>
+    <text x="990" y="420">2026</text>
+  </g>
+  <polyline points="150,284 360,274 570,262 780,253 990,241" fill="none" stroke="#b3b3b3" stroke-width="3" stroke-dasharray="10 8"/>
+  <polyline points="150,306 360,284 570,246 780,190 990,92" fill="none" stroke="#1f4e8c" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="150" cy="306" r="7" fill="#1f4e8c" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="360" cy="284" r="7" fill="#1f4e8c" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="570" cy="246" r="7" fill="#1f4e8c" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="780" cy="190" r="7" fill="#1f4e8c" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="990" cy="92" r="9" fill="#d32f2f" stroke="#ffffff" stroke-width="2"/>
+  <text x="1010" y="100" font-size="26" font-weight="700" fill="#d32f2f">12.0</text>
+  <text x="1010" y="247" font-size="20" fill="#666666">5.8</text>
+  <g font-size="20">
+    <line x1="180" y1="60" x2="220" y2="60" stroke="#1f4e8c" stroke-width="4"/><text x="230" y="67" fill="#222222">自社</text>
+    <line x1="320" y1="60" x2="360" y2="60" stroke="#b3b3b3" stroke-width="3" stroke-dasharray="10 8"/><text x="370" y="67" fill="#666666">市場平均</text>
+  </g>
+</svg>

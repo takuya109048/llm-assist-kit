@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 循環: 運用の 5 つの段階を円周に並べ、弧の矢印でくり返しを示す -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#86a3cc"/>
+    </marker>
+  </defs>
+  <g fill="none" stroke="#86a3cc" stroke-width="4" marker-end="url(#arrow)">
+    <path d="M339.1,96.0 A165,165 0 0 1 408.2,146.2"/>
+    <path d="M444.8,258.6 A165,165 0 0 1 418.4,339.9"/>
+    <path d="M322.7,409.4 A165,165 0 0 1 237.3,409.4"/>
+    <path d="M141.6,339.9 A165,165 0 0 1 115.2,258.6"/>
+    <path d="M151.8,146.2 A165,165 0 0 1 220.9,96.0"/>
+  </g>
+  <g font-size="20" text-anchor="middle">
+    <rect x="205.0" y="57.0" width="150" height="56" rx="28" fill="#ffffff" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="280.0" y="92.0" fill="#1f4e8c" font-weight="700">質問を集める</text>
+    <rect x="361.9" y="171.0" width="150" height="56" rx="28" fill="#1f4e8c"/>
+    <text x="436.9" y="206.0" fill="#ffffff" font-weight="700">AI が回答</text>
+    <rect x="302.0" y="355.5" width="150" height="56" rx="28" fill="#ffffff" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="377.0" y="390.5" fill="#1f4e8c" font-weight="700">担当者が確認</text>
+    <rect x="108.0" y="355.5" width="150" height="56" rx="28" fill="#ffffff" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="183.0" y="390.5" fill="#1f4e8c" font-weight="700">FAQ を更新</text>
+    <rect x="48.1" y="171.0" width="150" height="56" rx="28" fill="#ffffff" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="123.1" y="206.0" fill="#1f4e8c" font-weight="700">精度を測る</text>
+  </g>
+  <text x="280" y="246" font-size="24" font-weight="700" fill="#222222" text-anchor="middle">毎月</text>
+  <text x="280" y="276" font-size="18" fill="#666666" text-anchor="middle">くり返して良くする</text>
+</svg>

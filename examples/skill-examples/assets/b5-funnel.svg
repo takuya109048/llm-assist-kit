@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 順序と量: 購入までの段階を、下ほど狭い台形 (漏斗) で示し、右に次へ進む割合を書く -->
+  <g text-anchor="middle" font-weight="700">
+    <polygon points="20,30 400,30 370,120 50,120" fill="#c5d3e8"/>
+    <text x="210" y="70" font-size="22" fill="#1f4e8c">知る</text>
+    <text x="210" y="100" font-size="18" fill="#1f4e8c">10,000 人</text>
+    <polygon points="54,128 366,128 336,218 84,218" fill="#86a3cc"/>
+    <text x="210" y="168" font-size="22" fill="#ffffff">興味を持つ</text>
+    <text x="210" y="198" font-size="18" fill="#ffffff">3,000 人</text>
+    <polygon points="88,226 332,226 302,316 118,316" fill="#4f7fc0"/>
+    <text x="210" y="266" font-size="22" fill="#ffffff">比べる</text>
+    <text x="210" y="296" font-size="18" fill="#ffffff">1,200 人</text>
+    <polygon points="122,324 298,324 268,414 152,414" fill="#1f4e8c"/>
+    <text x="210" y="364" font-size="22" fill="#ffffff">買う</text>
+    <text x="210" y="394" font-size="18" fill="#ffffff">300 人</text>
+  </g>
+  <g font-size="20" fill="#666666">
+    <text x="420" y="132">30%</text>
+    <text x="420" y="230">40%</text>
+    <text x="420" y="328" fill="#d32f2f" font-weight="700">25%</text>
+  </g>
+  <text x="420" y="360" font-size="18" fill="#d32f2f">ここを改善</text>
+  <text x="20" y="458" font-size="18" fill="#666666">右の % は、次の段階に進む人の割合</text>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- つながり (依存関係): 移すデータを円にし、先に移す必要があるものから矢印を引く。会計は多くに頼られるので強調する -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <g stroke="#666666" stroke-width="3" marker-end="url(#arrow)">
+    <line x1="241.9" y1="99.2" x2="148.1" y2="170.8"/>
+    <line x1="318.1" y1="99.2" x2="411.9" y2="170.8"/>
+    <line x1="110.0" y1="248.0" x2="110.0" y2="332.0"/>
+    <line x1="450.0" y1="248.0" x2="450.0" y2="332.0"/>
+    <line x1="151.4" y1="224.3" x2="238.6" y2="275.7"/>
+    <line x1="153.4" y1="359.6" x2="236.6" y2="320.4"/>
+    <line x1="406.6" y1="359.6" x2="323.4" y2="320.4"/>
+  </g>
+  <g font-size="22" text-anchor="middle">
+    <circle cx="280" cy="70" r="48" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="280" y="78" fill="#222222">顧客</text>
+    <circle cx="110" cy="200" r="48" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="110" y="208" fill="#222222">受注</text>
+    <circle cx="450" cy="200" r="48" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="450" y="208" fill="#222222">在庫</text>
+    <circle cx="110" cy="380" r="48" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="110" y="388" fill="#222222">請求</text>
+    <circle cx="450" cy="380" r="48" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="450" y="388" fill="#222222">出荷</text>
+    <circle cx="280" cy="300" r="48" fill="#1f4e8c" stroke="#1f4e8c" stroke-width="2"/>
+    <text x="280" y="308" fill="#ffffff" font-weight="700">会計</text>
+  </g>
+  <text x="20" y="466" font-size="18" fill="#666666">矢印の元を先に移す</text>
+</svg>

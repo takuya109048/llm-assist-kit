@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 時間: 6 か月の予定 (ガントチャート)。進むほど色を薄くし、本番開始を目印にする -->
+  <g stroke="#e0e0e0" stroke-width="2">
+    <line x1="220" y1="60" x2="220" y2="400"/><line x1="360" y1="60" x2="360" y2="400"/>
+    <line x1="500" y1="60" x2="500" y2="400"/><line x1="640" y1="60" x2="640" y2="400"/>
+    <line x1="780" y1="60" x2="780" y2="400"/><line x1="920" y1="60" x2="920" y2="400"/>
+    <line x1="1060" y1="60" x2="1060" y2="400"/>
+  </g>
+  <g font-size="20" fill="#666666" text-anchor="middle">
+    <text x="290" y="45">4月</text><text x="430" y="45">5月</text><text x="570" y="45">6月</text>
+    <text x="710" y="45">7月</text><text x="850" y="45">8月</text><text x="990" y="45">9月</text>
+  </g>
+  <g font-size="22" fill="#222222">
+    <text x="20" y="108">要件の整理</text>
+    <text x="20" y="178">試作</text>
+    <text x="20" y="248">試験運用</text>
+    <text x="20" y="318">全社展開</text>
+  </g>
+  <rect x="220" y="80" width="160" height="40" rx="6" fill="#1f4e8c"/>
+  <rect x="340" y="150" width="240" height="40" rx="6" fill="#4f7fc0"/>
+  <rect x="560" y="220" width="220" height="40" rx="6" fill="#86a3cc"/>
+  <rect x="780" y="290" width="280" height="40" rx="6" fill="#c5d3e8" stroke="#1f4e8c" stroke-width="2"/>
+  <line x1="780" y1="60" x2="780" y2="400" stroke="#d32f2f" stroke-width="3" stroke-dasharray="10 8"/>
+  <polygon points="780,352 796,370 780,388 764,370" fill="#d32f2f"/>
+  <text x="806" y="378" font-size="22" font-weight="700" fill="#d32f2f">本番開始 (7月末)</text>
+</svg>

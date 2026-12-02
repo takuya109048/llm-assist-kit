@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 中心と周り: 製品を真ん中に置き、取引先を楕円の軌道の上に並べて、真ん中から線でつなぐ -->
+  <ellipse cx="550" cy="220" rx="400" ry="150" fill="none" stroke="#c5d3e8" stroke-width="2" stroke-dasharray="8 8"/>
+  <g stroke="#c5d3e8" stroke-width="3">
+    <line x1="550" y1="220" x2="750" y2="90"/>
+    <line x1="550" y1="220" x2="950" y2="220"/>
+    <line x1="550" y1="220" x2="750" y2="350"/>
+    <line x1="550" y1="220" x2="350" y2="350"/>
+    <line x1="550" y1="220" x2="150" y2="220"/>
+    <line x1="550" y1="220" x2="350" y2="90"/>
+  </g>
+  <g font-size="20" fill="#222222" text-anchor="middle">
+    <rect x="698" y="64" width="104" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="750" y="97">販売店</text>
+    <rect x="868" y="194" width="164" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="950" y="227">部品メーカー</text>
+    <rect x="708" y="324" width="84" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="750" y="357">物流</text>
+    <rect x="268" y="324" width="164" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="350" y="357">アプリ開発者</text>
+    <rect x="88" y="194" width="124" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="150" y="227">金融機関</text>
+    <rect x="268" y="64" width="164" height="52" rx="26" fill="#ffffff" stroke="#86a3cc" stroke-width="2"/>
+    <text x="350" y="97">保守サービス</text>
+  </g>
+  <circle cx="550" cy="220" r="78" fill="#1f4e8c"/>
+  <text x="550" y="218" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">新製品</text>
+  <text x="550" y="246" font-size="18" fill="#ffffff" text-anchor="middle">スマート家電</text>
+</svg>
