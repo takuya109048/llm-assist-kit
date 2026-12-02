@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Illustrator の書き出しの癖: <style> の .st0 などの class、enable-background、x/y が 0px、CDATA、transform="matrix(1 0 0 1 x y)" の文字 -->
+<svg version="1.1" id="レイヤー_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 viewBox="0 0 600 300" style="enable-background:new 0 0 600 300;" xml:space="preserve">
+<style type="text/css">
+<![CDATA[
+	.st0{fill:#E8EEF6;stroke:#1F4E8C;stroke-width:3;stroke-miterlimit:10;}
+	.st1{fill:none;stroke:#666666;stroke-width:3;stroke-miterlimit:10;}
+	.st2{fill:#666666;}
+	.st3{font-family:'MS-Gothic';}
+	.st4{font-size:24px;}
+	.st5{fill:#1F4E8C;}
+	.st6{opacity:0.5;fill:#D32F2F;enable-background:new    ;}
+]]>
+</style>
+<rect x="40" y="90" class="st0" width="180" height="100"/>
+<rect x="380" y="90" class="st0" width="180" height="100"/>
+<g>
+	<g>
+		<line class="st1" x1="220" y1="140" x2="365.5" y2="140"/>
+		<g>
+			<polygon class="st2" points="362.5,151.6 380,140 362.5,128.4 			"/>
+		</g>
+	</g>
+</g>
+<text transform="matrix(1 0 0 1 82 148)" class="st5 st3 st4">準備</text>
+<text transform="matrix(1 0 0 1 422 148)" class="st5 st3 st4">本番</text>
+<circle class="st6" cx="300" cy="230" r="40"/>
+<text transform="matrix(1 0 0 1 228 60)" class="st3 st4">見出しの文字</text>
+</svg>

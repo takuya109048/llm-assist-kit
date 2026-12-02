@@ -15,7 +15,7 @@
 - 位置と大きさは theme.css (と Marp の default テーマ) の寸法を、そのまま
   1px = 1/96 インチで写す。行の高さは「固定値」で指定し、箱の内側の余白は 0 にする。
   折り返しの位置だけは文字の幅を見積もって計算するので、ブラウザと 1 文字程度ずれることがある
-- 本文の SVG の図 (SKILL.md の書き方のもの) は、PowerPoint の図形・矢印・テキストのグループに
+- 本文の SVG の図 (SKILL.md の書き方のもの) は、PowerPoint の図形・矢印・テキスト・画像のグループに
   置き換える。置き換えられない SVG と仮の画像は SVG のまま埋め込む (PowerPoint 2016 以降で表示
   できる)。PNG / JPEG / GIF も使える
 """
@@ -23,6 +23,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import math
 import re
 import struct
@@ -107,6 +109,9 @@ class Run:
     link: str | None = None
     color: str | None = None  # 文字の色 (<span class="red"> など)。None なら段落の色
     underline: bool = False
+    font: str | None = None  # 英数の字体 (SVG の図の font-family)。None なら既定
+    ea_font: str | None = None  # 日本語の字体。None なら既定
+    spacing: float = 0.0  # 字間 (px、SVG の図の letter-spacing)
 
 
 @dataclass
@@ -683,6 +688,8 @@ def is_wide(ch: str) -> bool:
 def run_char_width(ch: str, run: Run, size: float) -> float:
     if run.code:
         return 0.55 * size * 0.85
+    if run.font == MONO_FONT and not is_wide(ch):
+        return 0.55 * size
     width = char_em(ch) * size
     if run.bold and not is_wide(ch):
         width *= 1.06
@@ -801,6 +808,8 @@ class TextBox:
     border: str | None = None
     name: str = "テキスト"
     wrap: bool = True  # False なら折り返さない (SVG の図の文字)
+    rot: float = 0.0  # 回転 (度、時計回り。SVG の図の文字)
+    vert: bool = False  # 縦書き (SVG の図の文字)
 
 
 @dataclass
@@ -813,6 +822,9 @@ class Picture:
     alt: str = ""
     crop: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)  # 左上右下 (割合)
     name: str = "図"
+    data: bytes | None = None  # 中身 (SVG の図の中の画像)。None なら path を読む
+    rot: float = 0.0  # 回転 (度、時計回り)
+    alpha: float = 1.0  # 不透明度
 
 
 @dataclass
@@ -860,6 +872,11 @@ class Geom:
     stroke: str | None = None
     stroke_w: float = 1.0
     dash: bool = False
+    dash_pattern: list[float] = field(
+        default_factory=list
+    )  # 線と間の長さ (線の太さの倍)
+    cap: str = "flat"  # 線の端 ("flat" / "rnd" / "sq")
+    join: str = "miter"  # 線の角 ("miter" / "round" / "bevel")
     fill_alpha: float = 1.0
     stroke_alpha: float = 1.0
     radius: float = 0.0  # roundRect の角の丸み (px)
@@ -868,6 +885,13 @@ class Geom:
     flip_v: bool = False  # line: 下から上へ引く線
     head: str | None = None  # 始点の矢印の大きさ ("sm" / "med" / "lg")
     tail: str | None = None  # 終点の矢印の大きさ
+    head_type: str = "triangle"  # 始点の矢印の形 ("triangle" / "arrow" / "oval" など)
+    tail_type: str = "triangle"
+    rot: float = 0.0  # 回転 (度、時計回り)
+    fill_grad: Gradient | None = None  # 塗りのグラデーション (あれば fill より優先)
+    shadow: tuple[float, float, float, str, float] | None = (
+        None  # 影 (ずれ x, y, ぼかし, 色, 不透明度)
+    )
     glue_start: tuple[Geom, int] | None = None  # 線の始点をつなぐ図形と接続点の番号
     glue_end: tuple[Geom, int] | None = None
     paras: list[Para] = field(default_factory=list)  # 図形の中の文字
@@ -887,7 +911,7 @@ class Drawing:
     y: float
     w: float
     h: float
-    items: list[Geom | TextBox]
+    items: list[Geom | TextBox | Picture]
     alt: str = ""
     name: str = "図"
 
@@ -1150,12 +1174,21 @@ def cover_crop(
 
 # ---- SVG の図を PowerPoint の図形にする ----
 #
-# SKILL.md の決まりで作った図 (rect・circle・ellipse・line・polyline・polygon・path・text と g) は、
-# 画像ではなく PowerPoint の図形・矢印・文字の 1 つのグループにして、そのまま編集できるようにする。
-# 箱の中の文字は箱の図形の文字に、矢印 (marker-end / marker-start、または線の先の三角形) は
-# 線の矢じりにし、箱の辺の真ん中に届く直線は箱につなぐ (箱を動かすと線がついてくる)。
-# 置き換えられないもの (<image>・グラデーション・回転など) があれば、図全体を画像のまま入れる。
+# 本文の SVG の図は、画像ではなく PowerPoint の図形・矢印・文字・画像の 1 つのグループにして、
+# そのまま編集できるようにする。箱の中の文字は箱の図形の文字に、矢印 (marker-end / marker-start、
+# または線の先の三角形) は線の矢じりにし、箱の辺の真ん中に届く直線は箱につなぐ
+# (箱を動かすと線がついてくる)。
+#
+# 読めるもの: rect・circle・ellipse・line・polyline・polygon・path・text (tspan)・image・g・a・
+# switch・入れ子の svg・use (symbol)。transform はすべて (回転・斜め・反転も)。<style> の
+# 簡単なセレクター (タグ・class・id・子孫)、線形・放射グラデーション、影の filter、
+# 線の端・角・点線の形、矢じりの形 (三角・開いた矢じり・丸・ひし形)、文字の回転・縦書き・
+# 下線・取り消し線・字間・等幅の字体。
+# 置き換えられないもの (foreignObject・textPath・mask・模様の塗り・影以外の filter など) が
+# あれば、図全体を画像のまま入れる。
 
+SVG_NS_URI = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
 SVG_TEXT_LINE = 1.2  # 図の文字の行の高さ (文字の大きさに対する割合)
 # 行の上端からベースラインまで (文字の大きさに対する割合)。メイリオ (ascent 1.0577、
 # descent 0.4423) を行の高さ 1.2 の真ん中に置いたときの値
@@ -1166,53 +1199,125 @@ SVG_INHERITED = (
     "stroke",
     "stroke-width",
     "stroke-dasharray",
+    "stroke-linecap",
+    "stroke-linejoin",
     "fill-opacity",
     "stroke-opacity",
     "font-size",
     "font-weight",
     "font-style",
+    "font-family",
     "text-anchor",
     "dominant-baseline",
+    "letter-spacing",
+    "text-decoration",
+    "writing-mode",
     "marker-start",
+    "marker-mid",
     "marker-end",
     "color",
+    "visibility",
 )
+# 図に描かれない要素 (中身は use や url(#...) から使う)
+SVG_SKIP = {
+    "title",
+    "desc",
+    "metadata",
+    "defs",
+    "marker",
+    "symbol",
+    "style",
+    "script",
+    "linearGradient",
+    "radialGradient",
+    "pattern",
+    "filter",
+    "clipPath",
+    "mask",
+    "",
+}
 # SVG (CSS) の色の名前。<span> の色 (SPAN_COLORS) とは別に、ブラウザと同じ値にする
-SVG_COLORS = {
-    "black": "000000",
-    "white": "FFFFFF",
-    "red": "FF0000",
-    "green": "008000",
-    "blue": "0000FF",
-    "yellow": "FFFF00",
-    "orange": "FFA500",
-    "purple": "800080",
-    "gray": "808080",
-    "grey": "808080",
-    "silver": "C0C0C0",
-    "lightgray": "D3D3D3",
-    "lightgrey": "D3D3D3",
-    "darkgray": "A9A9A9",
-    "darkgrey": "A9A9A9",
-    "navy": "000080",
-    "darkblue": "00008B",
-    "steelblue": "4682B4",
-    "skyblue": "87CEEB",
-    "lightblue": "ADD8E6",
-    "teal": "008080",
-    "darkgreen": "006400",
-    "maroon": "800000",
-    "darkred": "8B0000",
+SVG_COLORS: dict[str, str] = {
+    name: code
+    for name, _, code in (
+        item.partition(":")
+        for item in (
+            "aliceblue:F0F8FF antiquewhite:FAEBD7 aqua:00FFFF aquamarine:7FFFD4 "
+            "azure:F0FFFF beige:F5F5DC bisque:FFE4C4 black:000000 blanchedalmond:FFEBCD "
+            "blue:0000FF blueviolet:8A2BE2 brown:A52A2A burlywood:DEB887 cadetblue:5F9EA0 "
+            "chartreuse:7FFF00 chocolate:D2691E coral:FF7F50 cornflowerblue:6495ED "
+            "cornsilk:FFF8DC crimson:DC143C cyan:00FFFF darkblue:00008B darkcyan:008B8B "
+            "darkgoldenrod:B8860B darkgray:A9A9A9 darkgreen:006400 darkgrey:A9A9A9 "
+            "darkkhaki:BDB76B darkmagenta:8B008B darkolivegreen:556B2F darkorange:FF8C00 "
+            "darkorchid:9932CC darkred:8B0000 darksalmon:E9967A darkseagreen:8FBC8F "
+            "darkslateblue:483D8B darkslategray:2F4F4F darkslategrey:2F4F4F "
+            "darkturquoise:00CED1 darkviolet:9400D3 deeppink:FF1493 deepskyblue:00BFFF "
+            "dimgray:696969 dimgrey:696969 dodgerblue:1E90FF firebrick:B22222 "
+            "floralwhite:FFFAF0 forestgreen:228B22 fuchsia:FF00FF gainsboro:DCDCDC "
+            "ghostwhite:F8F8FF gold:FFD700 goldenrod:DAA520 gray:808080 green:008000 "
+            "greenyellow:ADFF2F grey:808080 honeydew:F0FFF0 hotpink:FF69B4 "
+            "indianred:CD5C5C indigo:4B0082 ivory:FFFFF0 khaki:F0E68C lavender:E6E6FA "
+            "lavenderblush:FFF0F5 lawngreen:7CFC00 lemonchiffon:FFFACD lightblue:ADD8E6 "
+            "lightcoral:F08080 lightcyan:E0FFFF lightgoldenrodyellow:FAFAD2 "
+            "lightgray:D3D3D3 lightgreen:90EE90 lightgrey:D3D3D3 lightpink:FFB6C1 "
+            "lightsalmon:FFA07A lightseagreen:20B2AA lightskyblue:87CEFA "
+            "lightslategray:778899 lightslategrey:778899 lightsteelblue:B0C4DE "
+            "lightyellow:FFFFE0 lime:00FF00 limegreen:32CD32 linen:FAF0E6 magenta:FF00FF "
+            "maroon:800000 mediumaquamarine:66CDAA mediumblue:0000CD mediumorchid:BA55D3 "
+            "mediumpurple:9370DB mediumseagreen:3CB371 mediumslateblue:7B68EE "
+            "mediumspringgreen:00FA9A mediumturquoise:48D1CC mediumvioletred:C71585 "
+            "midnightblue:191970 mintcream:F5FFFA mistyrose:FFE4E1 moccasin:FFE4B5 "
+            "navajowhite:FFDEAD navy:000080 oldlace:FDF5E6 olive:808000 olivedrab:6B8E23 "
+            "orange:FFA500 orangered:FF4500 orchid:DA70D6 palegoldenrod:EEE8AA "
+            "palegreen:98FB98 paleturquoise:AFEEEE palevioletred:DB7093 papayawhip:FFEFD5 "
+            "peachpuff:FFDAB9 peru:CD853F pink:FFC0CB plum:DDA0DD powderblue:B0E0E6 "
+            "purple:800080 rebeccapurple:663399 red:FF0000 rosybrown:BC8F8F "
+            "royalblue:4169E1 saddlebrown:8B4513 salmon:FA8072 sandybrown:F4A460 "
+            "seagreen:2E8B57 seashell:FFF5EE sienna:A0522D silver:C0C0C0 skyblue:87CEEB "
+            "slateblue:6A5ACD slategray:708090 slategrey:708090 snow:FFFAFA "
+            "springgreen:00FF7F steelblue:4682B4 tan:D2B48C teal:008080 thistle:D8BFD8 "
+            "tomato:FF6347 turquoise:40E0D0 violet:EE82EE wheat:F5DEB3 white:FFFFFF "
+            "whitesmoke:F5F5F5 yellow:FFFF00 yellowgreen:9ACD32"
+        ).split()
+    )
 }
 SVG_NUMBER_RE = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
 SVG_PATH_TOKEN_RE = re.compile(
     r"([MmLlHhVvCcSsQqTtAaZz])|([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)"
 )
+SVG_URL_RE = re.compile(r"""^\s*url\(\s*['"]?#([^'")\s]+)['"]?\s*\)\s*(.*)$""")
+# 等幅・明朝の字体の名前 (font-family の先頭がこれなら、その字体にする)
+MONO_FAMILIES = (
+    "monospace",
+    "consolas",
+    "courier",
+    "courier new",
+    "menlo",
+    "monaco",
+    "source code pro",
+    "cascadia code",
+    "cascadia mono",
+    "ms gothic",
+    "ｍｓ ゴシック",
+)
+SERIF_FAMILIES = (
+    "serif",
+    "times",
+    "times new roman",
+    "georgia",
+    "yu mincho",
+    "游明朝",
+    "ms mincho",
+    "ｍｓ 明朝",
+    "hiragino mincho",
+)
+SERIF_FONT = "Times New Roman"
+SERIF_EA_FONT = "Yu Mincho"
 
 Point = tuple[float, float]
-Transform = tuple[
-    float, float, float, float
-]  # (sx, sy, tx, ty): (x, y) -> (sx*x+tx, sy*y+ty)
+# (a, b, c, d, e, f): (x, y) -> (a*x + c*y + e, b*x + d*y + f) (SVG の matrix と同じ)
+Transform = tuple[float, float, float, float, float, float]
+IDENTITY: Transform = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
 class SvgError(Exception):
@@ -1221,7 +1326,12 @@ class SvgError(Exception):
 
 @dataclass
 class SvgText:
-    """図の 1 行の文字 (位置はスライドの px、y はベースライン)"""
+    """図の 1 行の文字 (位置はスライドの px)
+
+    (x, y) は行の基準点 (横書きはベースライン上の text-anchor の位置、縦書きは行の真ん中の
+    線の上の始まり)。rot は基準点を中心にした回転 (度、時計回り)。
+    local は、SVG の座標での基準点 (tspan の続きの位置を決めるのに使う)。
+    """
 
     x: float
     y: float
@@ -1229,19 +1339,43 @@ class SvgText:
     size: float
     color: str
     runs: list[Run]
+    rot: float = 0.0
+    vertical: bool = False
+    local: Point = (0.0, 0.0)
+    tf: Transform = IDENTITY
 
     @property
     def width(self) -> float:
-        return max_content_width(self.runs, self.size) * WIDTH_SLACK
+        """文字の並ぶ向きの長さ"""
+        spacing = sum(r.spacing * len(r.text) for r in self.runs)
+        if self.vertical:
+            length = sum(
+                self.size if is_wide(ch) else char_em(ch) * self.size
+                for r in self.runs
+                for ch in r.text
+            )
+            return (length + spacing) * WIDTH_SLACK
+        return (max_content_width(self.runs, self.size) + spacing) * WIDTH_SLACK
+
+    def box(self) -> tuple[float, float, float, float]:
+        """回す前の文字の箱 (x, y, w, h)。回すときは箱の真ん中を中心に rot 度回す"""
+        offset = {"middle": 0.5, "end": 1.0}.get(self.anchor, 0.0)
+        if self.vertical:
+            w, h = self.size * SVG_TEXT_LINE, self.width
+            return self.x - w / 2, self.y - h * offset, w, h
+        w, h = self.width, self.size * SVG_TEXT_LINE
+        # 回す前の箱の真ん中 (基準点からの位置) を、基準点のまわりに回す
+        dx, dy = -w * offset + w / 2, -SVG_TEXT_BASELINE * self.size + h / 2
+        cx, cy = rotate_point((self.x + dx, self.y + dy), (self.x, self.y), self.rot)
+        return cx - w / 2, cy - h / 2, w, h
 
     @property
     def left(self) -> float:
-        offset = {"middle": 0.5, "end": 1.0}.get(self.anchor, 0.0)
-        return self.x - self.width * offset
+        return self.box()[0]
 
     @property
     def top(self) -> float:
-        return self.y - SVG_TEXT_BASELINE * self.size
+        return self.box()[1]
 
     def para(self, align: str) -> Para:
         return Para(
@@ -1249,87 +1383,231 @@ class SvgText:
         )
 
 
+@dataclass
+class SvgMarker:
+    """矢じりなど、線の端の印"""
+
+    kind: str  # PowerPoint の線の端の形 ("triangle" / "arrow" / "stealth" / "diamond" / "oval")
+    width: float  # markerWidth
+    stroke_units: bool  # 大きさの単位が線の太さか (markerUnits="strokeWidth")
+
+
 def svg_tag(el: ElementTree.Element) -> str:
-    return el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
+    """要素の名前。SVG 以外の名前空間の要素 (Inkscape の情報など) は "" にする"""
+    if not isinstance(el.tag, str):
+        return ""
+    if el.tag.startswith("{"):
+        ns, name = el.tag[1:].split("}", 1)
+        return name if ns == SVG_NS_URI else ""
+    return el.tag
 
 
 def svg_numbers(value: str | None) -> list[float]:
     return [float(v) for v in SVG_NUMBER_RE.findall(value or "")]
 
 
-def svg_length(value: str | None, default: float = 0.0, em: float = 16.0) -> float:
+def svg_length(
+    value: str | None, default: float = 0.0, em: float = 16.0, ref: float = 100.0
+) -> float:
+    """長さを px にする。% は ref (基準の長さ) に対する割合"""
     if value is None or not value.strip():
         return default
     value = value.strip()
     if value.endswith("%"):
-        raise SvgError("% の長さ")
+        return float(value[:-1]) / 100 * ref
     if value.endswith("em"):
         return float(value[:-2]) * em
-    length = css_length(value)
-    if length is None:
-        raise SvgError(f"長さ {value}")
-    return length
+    if value.endswith("ex"):
+        return float(value[:-2]) * em / 2
+    if m := re.fullmatch(r"([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)\s*(\w*)", value):
+        unit = m.group(2)
+        scale = {"": 1.0, "px": 1.0, "pt": 96 / 72, "pc": 16.0, "in": 96.0}.get(unit)
+        scale = scale or {"cm": 96 / 2.54, "mm": 96 / 25.4, "q": 96 / 101.6}.get(unit)
+        if scale is not None:
+            return float(m.group(1)) * scale
+    raise SvgError(f"長さ {value}")
 
 
 def svg_attrs(el: ElementTree.Element) -> dict[str, str]:
     """要素の属性 (style="fill: ..." の中も属性として読む)"""
     attrs = {k.rsplit("}", 1)[-1]: v for k, v in el.attrib.items()}
-    for item in attrs.pop("style", "").split(";"):
-        if ":" in item:
-            key, value = item.split(":", 1)
-            attrs[key.strip()] = value.strip()
+    attrs.update(css_declarations(attrs.pop("style", "")))
     return attrs
 
 
+def css_declarations(text: str) -> dict[str, str]:
+    out = {}
+    for item in text.split(";"):
+        if ":" in item:
+            key, value = item.split(":", 1)
+            value = re.sub(r"\s*!important\s*$", "", value.strip())
+            out[key.strip().lower()] = value
+    return out
+
+
+def mat_mul(m: Transform, n: Transform) -> Transform:
+    """m の後に n ではなく、n を当ててから m を当てる変形 (m・n)"""
+    a, b, c, d, e, f = m
+    a2, b2, c2, d2, e2, f2 = n
+    return (
+        a * a2 + c * b2,
+        b * a2 + d * b2,
+        a * c2 + c * d2,
+        b * c2 + d * d2,
+        a * e2 + c * f2 + e,
+        b * e2 + d * f2 + f,
+    )
+
+
 def svg_transform(value: str | None) -> Transform:
-    """transform を (sx, sy, tx, ty) にする。回転・斜めの変形は図形にできない"""
-    sx, sy, tx, ty = 1.0, 1.0, 0.0, 0.0
+    """transform を行列にする (左に書いたものが外側)"""
+    tf = IDENTITY
     if not value:
-        return sx, sy, tx, ty
+        return tf
     items = re.findall(r"([a-zA-Z]+)\s*\(([^)]*)\)", value)
-    for name, args in reversed(items):  # 右に書いたものから順に当てる
+    if not items and value.strip() and value.strip() != "none":
+        raise SvgError(f"変形 {value}")
+    for name, args in items:
         nums = svg_numbers(args)
-        if name == "translate" and nums:
-            ax, ay, bx, by = 1.0, 1.0, nums[0], nums[1] if len(nums) > 1 else 0.0
-        elif name == "scale" and nums:
-            ax, ay, bx, by = nums[0], nums[1] if len(nums) > 1 else nums[0], 0.0, 0.0
-        elif name == "matrix" and len(nums) == 6 and nums[1] == 0 and nums[2] == 0:
-            ax, ay, bx, by = nums[0], nums[3], nums[4], nums[5]
-        elif name == "rotate" and nums and nums[0] % 360 == 0:
-            continue
+        if not nums:
+            raise SvgError(f"変形 {name}")
+        if name == "translate":
+            m = (1.0, 0.0, 0.0, 1.0, nums[0], nums[1] if len(nums) > 1 else 0.0)
+        elif name == "scale":
+            m = (nums[0], 0.0, 0.0, nums[1] if len(nums) > 1 else nums[0], 0.0, 0.0)
+        elif name == "matrix" and len(nums) == 6:
+            m = (nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
+        elif name == "rotate":
+            r = math.radians(nums[0])
+            cos, sin = math.cos(r), math.sin(r)
+            cx, cy = (nums[1], nums[2]) if len(nums) >= 3 else (0.0, 0.0)
+            m = (
+                cos,
+                sin,
+                -sin,
+                cos,
+                cx - cos * cx + sin * cy,
+                cy - sin * cx - cos * cy,
+            )
+        elif name == "skewX":
+            m = (1.0, 0.0, math.tan(math.radians(nums[0])), 1.0, 0.0, 0.0)
+        elif name == "skewY":
+            m = (1.0, math.tan(math.radians(nums[0])), 0.0, 1.0, 0.0, 0.0)
         else:
             raise SvgError(f"変形 {name}")
-        sx, sy, tx, ty = ax * sx, ay * sy, ax * tx + bx, ay * ty + by
-    if sx <= 0 or sy <= 0:
-        raise SvgError("反転・0 倍の変形")
-    return sx, sy, tx, ty
+        tf = mat_mul(tf, m)
+    return tf
 
 
 def compose(outer: Transform, inner: Transform) -> Transform:
-    osx, osy, otx, oty = outer
-    isx, isy, itx, ity = inner
-    return osx * isx, osy * isy, osx * itx + otx, osy * ity + oty
+    return mat_mul(outer, inner)
 
 
 def apply(tf: Transform, p: Point) -> Point:
-    return tf[0] * p[0] + tf[2], tf[1] * p[1] + tf[3]
+    a, b, c, d, e, f = tf
+    return a * p[0] + c * p[1] + e, b * p[0] + d * p[1] + f
 
 
-def svg_color(value: str, current: str | None = None) -> str | None:
+def tf_scale(tf: Transform) -> float:
+    """変形で長さが何倍になるか (縦横で違うときは面積の比の平方根)"""
+    return math.sqrt(abs(tf[0] * tf[3] - tf[1] * tf[2])) or 1.0
+
+
+def tf_rotation(tf: Transform) -> tuple[float, float, float] | None:
+    """斜めにしない変形なら (横の倍率, 縦の倍率, 回転の角度 (度))。斜めなら None
+
+    反転は角度に含める (縦横の両方の反転は 180 度の回転と同じ)。片方だけの反転は
+    縦の倍率を負にする (四角や円の形は変わらない)。
+    """
+    a, b, c, d, _, _ = tf
+    sx, sy = math.hypot(a, b), math.hypot(c, d)
+    if sx == 0 or sy == 0:
+        return None
+    if abs(a * c + b * d) > 1e-6 * sx * sy:
+        return None
+    angle = math.degrees(math.atan2(b, a))
+    det = a * d - b * c
+    return sx, sy if det > 0 else -sy, angle
+
+
+def text_angle(tf: Transform) -> float:
+    """文字を置く角度 (度)。斜めの変形や裏返しは文字には当てず、横の軸の向きだけを使う
+    (PowerPoint の文字は斜めにも裏返しにもできないので、まっすぐな文字にする)"""
+    a, b, c, d, _, _ = tf
+    angle = math.degrees(math.atan2(b, a))
+    if a * d - b * c < 0 and abs(b) < 1e-9 and a < 0:
+        angle = 0.0  # 左右だけの裏返しは、裏返さない文字にする
+    return angle
+
+
+def rotate_point(p: Point, center: Point, deg: float) -> Point:
+    if not deg:
+        return p
+    r = math.radians(deg)
+    cos, sin = math.cos(r), math.sin(r)
+    dx, dy = p[0] - center[0], p[1] - center[1]
+    return center[0] + cos * dx - sin * dy, center[1] + sin * dx + cos * dy
+
+
+def normalize_angle(deg: float) -> float:
+    """-180 < 角度 <= 180 にし、ほぼ 0 なら 0 にする"""
+    deg = (deg + 180) % 360 - 180
+    if deg <= -180:
+        deg += 360
+    return 0.0 if abs(deg) < 0.01 else deg
+
+
+def svg_rgba(value: str, current: str | None = None) -> tuple[str, float] | None:
+    """CSS の色を (RRGGBB, 不透明度) にする。none は None。読めなければ SvgError"""
     value = value.strip().lower()
     if value in ("none", "transparent"):
         return None
-    if value.startswith("url("):
-        raise SvgError("グラデーション・模様の塗り")
     if value == "currentcolor":
-        return svg_color(current or "black")
-    if value.startswith("#") or value.startswith("rgb"):
-        color = parse_color(value)
-    else:
-        color = SVG_COLORS.get(value)
-    if color is None:
-        raise SvgError(f"色 {value}")
-    return color
+        return svg_rgba(current or "black")
+    if m := re.fullmatch(r"#([0-9a-f]{3,4})", value):
+        digits = "".join(ch * 2 for ch in m.group(1))
+        alpha = int(digits[6:8], 16) / 255 if len(digits) == 8 else 1.0
+        return digits[:6].upper(), alpha
+    if m := re.fullmatch(r"#([0-9a-f]{6})([0-9a-f]{2})?", value):
+        alpha = int(m.group(2), 16) / 255 if m.group(2) else 1.0
+        return m.group(1).upper(), alpha
+    if m := re.fullmatch(r"(rgba?|hsla?)\((.*)\)", value):
+        parts = [p for p in re.split(r"[\s,/]+", m.group(2).strip()) if p]
+        if len(parts) not in (3, 4):
+            raise SvgError(f"色 {value}")
+
+        def number(text: str, full: float) -> float:
+            return float(text[:-1]) / 100 * full if text.endswith("%") else float(text)
+
+        alpha = number(parts[3], 1.0) if len(parts) == 4 else 1.0
+        if m.group(1).startswith("rgb"):
+            rgb = [min(max(number(p, 255), 0), 255) for p in parts[:3]]
+        else:
+            h = float(parts[0].removesuffix("deg")) % 360 / 360
+            s, light = number(parts[1], 1.0), number(parts[2], 1.0)
+
+            def hue(t: float) -> float:
+                q = light * (1 + s) if light < 0.5 else light + s - light * s
+                p = 2 * light - q
+                t %= 1
+                if t < 1 / 6:
+                    return p + (q - p) * 6 * t
+                if t < 1 / 2:
+                    return q
+                if t < 2 / 3:
+                    return p + (q - p) * (2 / 3 - t) * 6
+                return p
+
+            rgb = [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255]
+        return "".join(f"{round(v):02X}" for v in rgb), min(max(alpha, 0.0), 1.0)
+    if value in SVG_COLORS:
+        return SVG_COLORS[value], 1.0
+    raise SvgError(f"色 {value}")
+
+
+def svg_color(value: str, current: str | None = None) -> str | None:
+    rgba = svg_rgba(value, current)
+    return rgba[0] if rgba else None
 
 
 def arc_to_cubics(
@@ -1403,14 +1681,20 @@ def parse_path(d: str) -> list[tuple[str, list[Point]]]:
     last_ctrl: Point | None = None
     last_kind = ""
 
-    def nums(n: int) -> list[float]:
+    def nums(n: int, flags: tuple[int, ...] = ()) -> list[float]:
         nonlocal i
         values = []
-        for _ in range(n):
+        for k in range(n):
             if i >= len(tokens) or not tokens[i][1]:
                 raise SvgError("path の書き方")
-            values.append(float(tokens[i][1]))
-            i += 1
+            text = tokens[i][1]
+            # 円弧の 2 つの旗 (0 / 1) は、区切らずに続けて書ける ("a5 5 0 0110 10")
+            if k in flags and len(text) > 1 and text[0] in "01":
+                tokens[i] = ("", text[1:])
+                text = text[0]
+            else:
+                i += 1
+            values.append(float(text))
         return values
 
     while i < len(tokens):
@@ -1475,7 +1759,7 @@ def parse_path(d: str) -> list[tuple[str, list[Point]]]:
             out.append(("Q", [q, cur]))
             last_ctrl, last_kind = q, "Q"
         elif c == "A":
-            rx, ry, angle, large, sweep, x, y = nums(7)
+            rx, ry, angle, large, sweep, x, y = nums(7, flags=(3, 4))
             end = (ox + x, oy + y)
             for curve in arc_to_cubics(
                 cur, rx, ry, angle, bool(large), bool(sweep), end
@@ -1488,20 +1772,208 @@ def parse_path(d: str) -> list[tuple[str, list[Point]]]:
     return out
 
 
+def transform_path(
+    cmds: list[tuple[str, list[Point]]], tf: Transform
+) -> list[tuple[str, list[Point]]]:
+    return [(c, [apply(tf, p) for p in ps]) for c, ps in cmds]
+
+
+def rect_path(
+    x: float, y: float, w: float, h: float, rx: float, ry: float
+) -> list[tuple[str, list[Point]]]:
+    if rx <= 0 or ry <= 0:
+        d = f"M{x},{y} H{x + w} V{y + h} H{x} Z"
+    else:
+        d = (
+            f"M{x + rx},{y} H{x + w - rx} A{rx},{ry} 0 0 1 {x + w},{y + ry} "
+            f"V{y + h - ry} A{rx},{ry} 0 0 1 {x + w - rx},{y + h} H{x + rx} "
+            f"A{rx},{ry} 0 0 1 {x},{y + h - ry} V{y + ry} A{rx},{ry} 0 0 1 {x + rx},{y} Z"
+        )
+    return parse_path(d)
+
+
+def ellipse_path(
+    cx: float, cy: float, rx: float, ry: float
+) -> list[tuple[str, list[Point]]]:
+    return parse_path(
+        f"M{cx + rx},{cy} A{rx},{ry} 0 0 1 {cx},{cy + ry} A{rx},{ry} 0 0 1 {cx - rx},{cy} "
+        f"A{rx},{ry} 0 0 1 {cx},{cy - ry} A{rx},{ry} 0 0 1 {cx + rx},{cy} Z"
+    )
+
+
 def arrow_size(ratio: float) -> str:
     """矢じりの大きさ (線の太さの何倍か) を PowerPoint の大きさにする"""
     if ratio < 2.5:
         return "sm"
-    if ratio < 4:
+    if ratio <= 4:
         return "med"
     return "lg"
+
+
+def gradient_stops_at(
+    stops: list[tuple[float, str, float]], pos: float
+) -> tuple[str, float]:
+    """pos (0〜1) の色を、前後の止まりの色から補う"""
+    if pos <= stops[0][0]:
+        return stops[0][1], stops[0][2]
+    for (p0, c0, a0), (p1, c1, a1) in zip(stops, stops[1:]):
+        if p0 <= pos <= p1:
+            t = (pos - p0) / (p1 - p0) if p1 > p0 else 1.0
+            rgb = [
+                round(int(c0[i : i + 2], 16) * (1 - t) + int(c1[i : i + 2], 16) * t)
+                for i in (0, 2, 4)
+            ]
+            return "".join(f"{v:02X}" for v in rgb), a0 * (1 - t) + a1 * t
+    return stops[-1][1], stops[-1][2]
+
+
+def remap_stops(
+    stops: list[tuple[float, str, float]], start: float, end: float
+) -> list[tuple[float, str, float]]:
+    """SVG の止まり (0〜1) を、PowerPoint の 0〜1 の start〜end に置き、0〜1 からはみ出す
+    所は切り、足りない所は端の色で埋める"""
+    moved = [(start + p * (end - start), c, a) for p, c, a in stops]
+    if end < start:
+        moved.reverse()
+    out = []
+    lo, hi = moved[0][0], moved[-1][0]
+    if lo > 0:
+        out.append((0.0, moved[0][1], moved[0][2]))
+    elif lo < 0:
+        out.append((0.0, *gradient_stops_at(moved, 0.0)))
+    out += [s for s in moved if 0 <= s[0] <= 1]
+    if hi < 1:
+        out.append((1.0, moved[-1][1], moved[-1][2]))
+    elif hi > 1:
+        out.append((1.0, *gradient_stops_at(moved, 1.0)))
+    return out
+
+
+@dataclass
+class Gradient:
+    """図形の塗りのグラデーション (PowerPoint の形にしたもの)
+
+    linear: angle (度、時計回り、図形の縦横の比に合わせて伸ばす) の向きに、図形の端から端まで。
+    radial: 図形の (cx, cy) (割合) を真ん中にした円。止まりの位置は 0〜1。
+    """
+
+    kind: str
+    stops: list[tuple[float, str, float]]  # (位置, RRGGBB, 不透明度)
+    angle: float = 0.0
+    center: Point = (0.5, 0.5)
+
+    def first(self) -> tuple[str, float]:
+        return self.stops[0][1], self.stops[0][2]
+
+
+class SvgCss:
+    """<style> の規則 (タグ・class・id・* と、子孫 (空白) と子 (>) の組み合わせだけ)"""
+
+    COMPOUND_RE = re.compile(r"^(\*|[A-Za-z][\w-]*)?((?:[.#][\w-]+)*)$")
+
+    def __init__(self, text: str) -> None:
+        self.rules: list[tuple[tuple[int, int, int], int, list, dict[str, str]]] = []
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        text = text.replace("<![CDATA[", "").replace("]]>", "")
+        order = 0
+        for selectors, body in self.blocks(text):
+            decls = css_declarations(body)
+            for selector in selectors.split(","):
+                parsed = self.parse_selector(selector.strip())
+                if parsed is None:
+                    continue
+                spec = (
+                    sum(len(p[2]) for p, _ in parsed),
+                    sum(len(p[1]) for p, _ in parsed),
+                    sum(1 for p, _ in parsed if p[0] not in (None, "*")),
+                )
+                self.rules.append((spec, order, parsed, decls))
+                order += 1
+        self.rules.sort(key=lambda r: (r[0], r[1]))
+
+    @staticmethod
+    def blocks(text: str) -> list[tuple[str, str]]:
+        """ "セレクター { 宣言 }" の一覧。@media などの @ の規則は飛ばす"""
+        out = []
+        i = 0
+        while i < len(text):
+            open_i = text.find("{", i)
+            if open_i < 0:
+                break
+            head = text[i:open_i].strip()
+            depth, j = 1, open_i + 1
+            while j < len(text) and depth:
+                depth += {"{": 1, "}": -1}.get(text[j], 0)
+                j += 1
+            head = head.split(";")[-1].strip()  # @import ...; の後
+            if not head.startswith("@"):
+                out.append((head, text[open_i + 1 : j - 1]))
+            i = j
+        return out
+
+    def parse_selector(self, selector: str) -> list | None:
+        """[((タグ, class の一覧, id の一覧), 前とのつなぎ (" " / ">")), ...]"""
+        parts = []
+        combinator = " "
+        for token in re.findall(r">|[^\s>]+", selector):
+            if token == ">":
+                combinator = ">"
+                continue
+            m = self.COMPOUND_RE.match(token)
+            if not m or not token:
+                return None  # :hover や [属性] などは使わない
+            simple = re.findall(r"([.#])([\w-]+)", m.group(2))
+            classes = [v for k, v in simple if k == "."]
+            ids = [v for k, v in simple if k == "#"]
+            parts.append(((m.group(1), classes, ids), combinator))
+            combinator = " "
+        return parts or None
+
+    @staticmethod
+    def matches_one(part: tuple, el: ElementTree.Element) -> bool:
+        tag, classes, ids = part
+        if tag not in (None, "*") and svg_tag(el) != tag:
+            return False
+        own = (el.get("class") or "").split()
+        if any(c not in own for c in classes):
+            return False
+        return all(el.get("id") == i for i in ids)
+
+    def matches(self, parsed: list, el: ElementTree.Element, parents: dict) -> bool:
+        (last, _), rest = parsed[-1], parsed[:-1]
+        if not self.matches_one(last, el):
+            return False
+        node = el
+        combinator = parsed[-1][1]
+        for part, next_comb in reversed(rest):
+            node = parents.get(node)
+            if combinator == ">":
+                if node is None or not self.matches_one(part, node):
+                    return False
+            else:
+                while node is not None and not self.matches_one(part, node):
+                    node = parents.get(node)
+                if node is None:
+                    return False
+            combinator = next_comb
+        return True
+
+    def declarations(self, el: ElementTree.Element, parents: dict) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for _, _, parsed, decls in self.rules:
+            if self.matches(parsed, el, parents):
+                out.update(decls)
+        return out
 
 
 class SvgConverter:
     """SVG を、スライドの (x, y, w, h) に置いた図形の一覧にする"""
 
     def __init__(
-        self, root: ElementTree.Element, box: tuple[float, float, float, float]
+        self,
+        root: ElementTree.Element,
+        box: tuple[float, float, float, float],
+        base: Path | None = None,
     ):
         if svg_tag(root) != "svg":
             raise SvgError("<svg> ではない")
@@ -1512,31 +1984,76 @@ class SvgConverter:
         else:
             minx, miny = 0.0, 0.0
             vw, vh = svg_size(ElementTree.tostring(root))
-        scale = min(w / vw, h / vh)  # preserveAspectRatio は既定 (xMidYMid meet)
-        ox = x + (w - vw * scale) / 2 - minx * scale
-        oy = y + (h - vh * scale) / 2 - miny * scale
         self.root = root
-        self.base: Transform = (scale, scale, ox, oy)
+        self.base_dir = base
+        self.base: Transform = self.viewport(
+            (minx, miny, vw, vh), (x, y, w, h), root.get("preserveAspectRatio")
+        )
         self.canvas = (x, y, w, h)
-        self.markers: dict[str, tuple[float, bool]] = {}  # id -> (幅, 線の太さが単位か)
-        self.items: list[Geom | SvgText] = []
+        self.view = (vw, vh)  # % の長さの基準
+        self.parents = {child: parent for parent in root.iter() for child in parent}
+        self.ids = {el.get("id"): el for el in root.iter() if el.get("id")}
+        self.css = SvgCss(
+            "\n".join(
+                "".join(el.itertext()) for el in root.iter() if svg_tag(el) == "style"
+            )
+        )
+        self.markers: dict[str, SvgMarker] = {}
+        self.items: list[Geom | SvgText | Picture] = []
         self.texts: dict[int, list[SvgText]] = {}  # 図形 (id) -> 中の文字
+        self.depth = 0  # use の入れ子の深さ (自分を参照する use で止まらないように)
+
+    @staticmethod
+    def viewport(
+        vb: tuple[float, float, float, float],
+        box: tuple[float, float, float, float],
+        par: str | None,
+    ) -> Transform:
+        """viewBox を (x, y, w, h) に置く変形 (preserveAspectRatio に合わせる)"""
+        minx, miny, vw, vh = vb
+        x, y, w, h = box
+        words = (par or "xMidYMid meet").strip().split() or ["xMidYMid"]
+        sx, sy = w / vw, h / vh
+        if words[0] == "none":
+            return (sx, 0.0, 0.0, sy, x - minx * sx, y - miny * sy)
+        s = max(sx, sy) if len(words) > 1 and words[1] == "slice" else min(sx, sy)
+        align = words[0].lower()
+        fx = 0.0 if "xmin" in align else 1.0 if "xmax" in align else 0.5
+        fy = 0.0 if "ymin" in align else 1.0 if "ymax" in align else 0.5
+        ox = x + (w - vw * s) * fx - minx * s
+        oy = y + (h - vh * s) * fy - miny * s
+        return (s, 0.0, 0.0, s, ox, oy)
 
     # -- 読む --
 
-    def convert(self) -> list[Geom | TextBox]:
-        for marker in self.root.iter():
-            if svg_tag(marker) == "marker" and marker.get("id"):
-                width = svg_length(marker.get("markerWidth"), 3.0)
-                stroke_units = marker.get("markerUnits") != "userSpaceOnUse"
-                self.markers[marker.get("id", "")] = (width, stroke_units)
+    def convert(self) -> list[Geom | TextBox | Picture]:
+        for el in self.root.iter():
+            if svg_tag(el) == "marker" and el.get("id"):
+                self.markers[el.get("id", "")] = self.read_marker(el)
         self.walk(self.root, {}, self.base)
+        # 図の枠の外は、ブラウザでは見えない (切り取られる)。すっかり外に出た図形は除き、
+        # はみ出す四角と多角形は枠の中に切る (曲線の図形は切れないので、そのまま)
+        cx, cy, cw, ch = self.canvas
+        frame = (cx, cy, cx + cw, cy + ch)
+        for item in list(self.items):
+            x0, y0, x1, y1 = self.item_bounds(item)
+            if x1 < cx or y1 < cy or x0 > cx + cw or y0 > cy + ch:
+                self.items.remove(item)
+            elif isinstance(item, Geom) and (
+                x0 < cx - 0.5
+                or y0 < cy - 0.5
+                or x1 > cx + cw + 0.5
+                or y1 > cy + ch + 0.5
+            ):
+                self.crop_to(item, frame)
         self.merge_arrowheads()
         self.place_texts()
-        result: list[Geom | TextBox] = []
+        result: list[Geom | TextBox | Picture] = []
         for item in self.items:
             if isinstance(item, SvgText):
                 result.append(self.free_text(item))
+            elif isinstance(item, Picture):
+                result.append(item)
             else:
                 self.finish(item)
                 result.append(item)
@@ -1545,86 +2062,710 @@ class SvgConverter:
                 self.glue(item, result)
         return result
 
+    def read_marker(self, el: ElementTree.Element) -> SvgMarker:
+        width = svg_length(el.get("markerWidth"), 3.0)
+        height = svg_length(el.get("markerHeight"), 3.0)
+        stroke_units = el.get("markerUnits") != "userSpaceOnUse"
+        kind = "triangle"
+        shapes = [c for c in el.iter() if svg_tag(c) not in ("marker", "g", "")]
+        if shapes:
+            shape = shapes[0]
+            tag = svg_tag(shape)
+            attrs = svg_attrs(shape)
+            size = self.marker_extent(shape, tag, attrs)
+            vb = svg_numbers(el.get("viewBox"))
+            if size and len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+                size *= min(
+                    width / vb[2], height / vb[3]
+                )  # viewBox から markerWidth に縮める
+            # 見える大きさは中の形の大きさ。ふつうは markerWidth の枠で切られるが、
+            # overflow: visible (Inkscape の矢じりなど) は枠からはみ出して見える
+            overflow = svg_attrs(el).get("overflow", "hidden").strip()
+            if size and (overflow == "visible" or size < width):
+                width = size
+            if tag in ("circle", "ellipse"):
+                kind = "oval"
+            elif tag in ("polygon", "polyline", "path", "rect"):
+                if tag == "rect":
+                    kind = "diamond"
+                    return SvgMarker(kind, width, stroke_units)
+                if tag == "path":
+                    cmds = parse_path(attrs.get("d", ""))
+                    pts = [ps[-1] for c, ps in cmds if c in ("M", "L")]
+                    closed = any(c == "Z" for c, _ in cmds)
+                else:
+                    values = svg_numbers(attrs.get("points"))
+                    pts = list(zip(values[0::2], values[1::2]))
+                    closed = tag == "polygon"
+                if len(pts) > 1 and pts[0] == pts[-1]:
+                    pts, closed = pts[:-1], True
+                filled = attrs.get("fill", "black").strip() != "none"
+                if not (closed or filled):
+                    kind = "arrow"  # 開いた矢じり (くの字)
+                elif not filled:
+                    kind = "arrow"
+                elif len(pts) == 4:
+                    kind = "stealth" if self.concave(pts) else "diamond"
+        return SvgMarker(kind, width, stroke_units)
+
+    @staticmethod
+    def marker_extent(
+        shape: ElementTree.Element, tag: str, attrs: dict[str, str]
+    ) -> float:
+        """矢じりの形の大きさ (縦横の長いほう、形の座標で)。分からなければ 0"""
+        try:
+            if tag == "path":
+                cmds = transform_path(
+                    parse_path(attrs.get("d", "")),
+                    svg_transform(attrs.get("transform")),
+                )
+                pts = [p for _, ps in cmds for p in ps]
+            elif tag in ("polygon", "polyline"):
+                values = svg_numbers(attrs.get("points"))
+                pts = list(zip(values[0::2], values[1::2]))
+            elif tag == "circle":
+                return 2 * svg_length(attrs.get("r"))
+            elif tag == "ellipse":
+                return 2 * max(svg_length(attrs.get("rx")), svg_length(attrs.get("ry")))
+            elif tag == "rect":
+                return max(
+                    svg_length(attrs.get("width")), svg_length(attrs.get("height"))
+                )
+            else:
+                return 0.0
+        except SvgError:
+            return 0.0
+        if not pts:
+            return 0.0
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return max(max(xs) - min(xs), max(ys) - min(ys))
+
+    @staticmethod
+    def concave(pts: list[Point]) -> bool:
+        signs = set()
+        for i in range(len(pts)):
+            (x0, y0), (x1, y1), (x2, y2) = pts[i - 2], pts[i - 1], pts[i]
+            cross = (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)
+            if abs(cross) > 1e-9:
+                signs.add(cross > 0)
+        return len(signs) > 1
+
+    def own_attrs(self, el: ElementTree.Element) -> dict[str, str]:
+        """要素の属性 (属性 < <style> の規則 < style 属性 の順に強い)"""
+        attrs = {k.rsplit("}", 1)[-1]: v for k, v in el.attrib.items()}
+        inline = css_declarations(attrs.pop("style", ""))
+        attrs.update(self.css.declarations(el, self.parents))
+        attrs.update(inline)
+        # 空の値 (font-weight="" など) は書いていないのと同じ (親の値を引き継ぐ)
+        return {k: v for k, v in attrs.items() if v.strip()}
+
     def walk(
         self, el: ElementTree.Element, inherited: dict[str, str], tf: Transform
     ) -> None:
         tag = svg_tag(el)
-        if tag in ("title", "desc", "metadata", "defs", "marker", ""):
+        if tag in SVG_SKIP:
             return
         attrs = dict(inherited)
-        own = svg_attrs(el)
+        own = self.own_attrs(el)
         opacity = float(attrs.get("_opacity", "1")) * float(own.pop("opacity", "1"))
         attrs.update(own)
         attrs["_opacity"] = str(opacity)
-        if attrs.get("display") == "none" or attrs.get("visibility") == "hidden":
+        if own.get("display", "").strip() == "none":
             return
+        if attrs.get("visibility") in ("hidden", "collapse") and tag not in ("g", "a"):
+            return
+        for key in ("mask",):
+            if own.get(key, "none").strip() != "none":
+                raise SvgError(key)
+        attrs["_filter"] = own.get("filter", inherited.get("_filter", "none"))
         if el is not self.root:
             tf = compose(tf, svg_transform(own.get("transform")))
-        if tag in ("svg", "g", "a") and (tag != "svg" or el is self.root):
+        clip = self.clip_rect(own, tf)
+        start = len(self.items)
+        if tag == "svg" and el is not self.root:
+            tf = self.nested_viewport(el, attrs, tf)
+        self.draw(el, tag, attrs, tf)
+        if clip is not None:
+            self.apply_clip(clip, start)
+
+    def draw(
+        self,
+        el: ElementTree.Element,
+        tag: str,
+        attrs: dict[str, str],
+        tf: Transform,
+    ) -> None:
+        if tag in ("svg", "g", "a", "switch"):
             inherit = {
-                k: v for k, v in attrs.items() if k in SVG_INHERITED or k == "_opacity"
+                k: v
+                for k, v in attrs.items()
+                if k in SVG_INHERITED or k in ("_opacity", "_filter")
             }
             for child in el:
+                child_tag = svg_tag(child)
+                if child_tag == "" or child_tag in SVG_SKIP:
+                    continue
+                if tag == "switch" and child_tag == "foreignObject":
+                    continue  # HTML の代わりに書いた SVG の要素 (draw.io など) を使う
                 self.walk(child, inherit, tf)
+                if tag == "switch":
+                    break  # switch は最初の 1 つだけ
+        elif tag == "use":
+            self.use(el, attrs, tf)
         elif tag in ("rect", "circle", "ellipse"):
             self.box(tag, attrs, tf)
         elif tag in ("line", "polyline", "polygon", "path"):
             self.lines(tag, attrs, tf)
         elif tag == "text":
             self.text(el, attrs, tf)
+        elif tag == "image":
+            self.image(attrs, tf)
+        elif tag == "foreignObject":
+            self.foreign_object(el, attrs, tf)
         else:
             raise SvgError(f"<{tag}>")
 
-    def style(self, attrs: dict[str, str], tf: Transform, fill_default: str) -> Geom:
-        current = attrs.get("color")
+    def clip_rect(
+        self, own: dict[str, str], tf: Transform
+    ) -> tuple[float, float, float, float] | None:
+        """切り抜き (clip-path) の四角 (スライドの x0, y0, x1, y1)。四角 1 つの切り抜きだけ読める"""
+        value = own.get("clip-path", "none").strip()
+        if value == "none":
+            return None
+        m = SVG_URL_RE.match(value)
+        clip = self.ids.get(m.group(1)) if m else None
+        if clip is None:
+            return None  # 参照先が無い切り抜きは何もしない
+        shapes = [c for c in clip if svg_tag(c) and svg_tag(c) not in SVG_SKIP]
+        units = clip.get("clipPathUnits", "userSpaceOnUse")
+        if (
+            len(shapes) != 1
+            or svg_tag(shapes[0]) != "rect"
+            or units != "userSpaceOnUse"
+        ):
+            raise SvgError("切り抜き (clip-path)")
+        a = self.own_attrs(shapes[0])
+        vw, vh = self.view
+        x0, y0 = svg_length(a.get("x"), ref=vw), svg_length(a.get("y"), ref=vh)
+        x1 = x0 + svg_length(a.get("width"), ref=vw)
+        y1 = y0 + svg_length(a.get("height"), ref=vh)
+        ctf = compose(
+            compose(tf, svg_transform(clip.get("transform"))),
+            svg_transform(a.get("transform")),
+        )
+        if abs(ctf[1]) > 1e-9 or abs(ctf[2]) > 1e-9:
+            raise SvgError("回した切り抜き (clip-path)")
+        (px0, py0), (px1, py1) = apply(ctf, (x0, y0)), apply(ctf, (x1, y1))
+        return min(px0, px1), min(py0, py1), max(px0, px1), max(py0, py1)
+
+    def item_bounds(
+        self, item: Geom | SvgText | Picture
+    ) -> tuple[float, float, float, float]:
+        """図形の見える範囲 (x0, y0, x1, y1)。回した図形は回したあとの範囲"""
+        if isinstance(item, SvgText):
+            x, y, w, h = item.box()
+            rot = item.rot
+        elif isinstance(item, Geom):
+            x, y, w, h = self.bbox(item)
+            rot = item.rot
+        else:
+            x, y, w, h, rot = item.x, item.y, item.w, item.h, item.rot
+        corners = [
+            rotate_point(p, (x + w / 2, y + h / 2), rot)
+            for p in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))
+        ]
+        xs, ys = [p[0] for p in corners], [p[1] for p in corners]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    @staticmethod
+    def crop_to(g: Geom, frame: tuple[float, float, float, float]) -> bool:
+        """図形を四角 frame の中に切る。切れたら True (曲線などの図形は切れない)"""
+        fx0, fy0, fx1, fy1 = frame
+        if g.kind == "rect" and not g.rot:
+            nx0, ny0 = max(g.x, fx0), max(g.y, fy0)
+            nx1, ny1 = min(g.x + g.w, fx1), min(g.y + g.h, fy1)
+            g.x, g.y, g.w, g.h = nx0, ny0, max(nx1 - nx0, 0.0), max(ny1 - ny0, 0.0)
+            return True
+        if g.kind == "rect":
+            center = (g.x + g.w / 2, g.y + g.h / 2)
+            pts = [
+                rotate_point(p, center, g.rot)
+                for p in (
+                    (g.x, g.y),
+                    (g.x + g.w, g.y),
+                    (g.x + g.w, g.y + g.h),
+                    (g.x, g.y + g.h),
+                )
+            ]
+        elif (
+            g.kind == "path"
+            and [c for c, _ in g.path].count("M") == 1
+            and g.path[-1][0] == "Z"
+            and all(c in ("M", "L", "Z") for c, _ in g.path)
+        ):
+            pts = [ps[0] for c, ps in g.path if c in ("M", "L")]
+        else:
+            return False
+        for edge in range(4):  # Sutherland-Hodgman で、四角の 4 辺で順に切る
+
+            def inside(p: Point) -> bool:
+                return (p[0] >= fx0, p[1] >= fy0, p[0] <= fx1, p[1] <= fy1)[edge]
+
+            def cross(a: Point, b: Point) -> Point:
+                if edge in (0, 2):
+                    x = fx0 if edge == 0 else fx1
+                    t = (x - a[0]) / (b[0] - a[0])
+                else:
+                    y = fy0 if edge == 1 else fy1
+                    t = (y - a[1]) / (b[1] - a[1])
+                return a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+
+            out: list[Point] = []
+            for i, cur in enumerate(pts):
+                prev = pts[i - 1]
+                if inside(cur):
+                    if not inside(prev):
+                        out.append(cross(prev, cur))
+                    out.append(cur)
+                elif inside(prev):
+                    out.append(cross(prev, cur))
+            pts = out
+            if not pts:
+                break
+        if len(pts) < 3:
+            pts = [(fx0, fy0)] * 3  # 何も残らない
+        if g.fill_grad and g.fill_grad.kind == "linear":
+            g.fill_grad.angle += g.rot
+        g.kind, g.rot, g.name = "path", 0.0, "図形"
+        g.path = [("M", [pts[0]])] + [("L", [p]) for p in pts[1:]] + [("Z", [])]
+        return True
+
+    def apply_clip(self, clip: tuple[float, float, float, float], start: int) -> None:
+        """切り抜きの外の図形を除き、はみ出す四角は切り抜きの中に縮める。
+        ほかの図形がはみ出すときは、PowerPoint で同じに見せられないので SvgError"""
+        cx0, cy0, cx1, cy1 = clip
+        for item in list(self.items[start:]):
+            x0, y0, x1, y1 = self.item_bounds(item)
+            slack = 1.5 + (
+                item.stroke_w / 2 if isinstance(item, Geom) and item.stroke else 0
+            )
+            if (
+                x0 >= cx0 - slack
+                and y0 >= cy0 - slack
+                and x1 <= cx1 + slack
+                and y1 <= cy1 + slack
+            ):
+                continue  # 切り抜きの中
+            if x1 <= cx0 or y1 <= cy0 or x0 >= cx1 or y0 >= cy1:
+                self.items.remove(item)  # すべて切り抜きの外 (見えない)
+                continue
+            if isinstance(item, Geom) and self.crop_to(item, clip):
+                continue
+            raise SvgError("切り抜き (clip-path) からはみ出す図形")
+
+    def nested_viewport(
+        self, el: ElementTree.Element, attrs: dict[str, str], tf: Transform
+    ) -> Transform:
+        vw, vh = self.view
+        x, y = svg_length(attrs.get("x"), ref=vw), svg_length(attrs.get("y"), ref=vh)
+        w = svg_length(attrs.get("width"), vw, ref=vw)
+        h = svg_length(attrs.get("height"), vh, ref=vh)
+        vb = svg_numbers(el.get("viewBox"))
+        if len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+            inner = self.viewport(
+                (vb[0], vb[1], vb[2], vb[3]),
+                (x, y, w, h),
+                el.get("preserveAspectRatio"),
+            )
+            return compose(tf, inner)
+        return compose(tf, (1.0, 0.0, 0.0, 1.0, x, y))
+
+    def use(
+        self, el: ElementTree.Element, attrs: dict[str, str], tf: Transform
+    ) -> None:
+        href = attrs.get("href", "")
+        target = self.ids.get(href[1:]) if href.startswith("#") else None
+        if target is None:
+            raise SvgError(f"use の参照先 {href}")
+        if self.depth > 20:
+            raise SvgError("use の入れ子")
+        vw, vh = self.view
+        x, y = svg_length(attrs.get("x"), ref=vw), svg_length(attrs.get("y"), ref=vh)
+        tf = compose(tf, (1.0, 0.0, 0.0, 1.0, x, y))
+        inherit = {
+            k: v
+            for k, v in attrs.items()
+            if k in SVG_INHERITED or k in ("_opacity", "_filter")
+        }
+        self.depth += 1
+        try:
+            if svg_tag(target) in ("symbol", "svg"):
+                w = (
+                    svg_length(attrs.get("width"), vw, ref=vw)
+                    if attrs.get("width")
+                    else svg_length(target.get("width"), vw, ref=vw)
+                )
+                h = (
+                    svg_length(attrs.get("height"), vh, ref=vh)
+                    if attrs.get("height")
+                    else svg_length(target.get("height"), vh, ref=vh)
+                )
+                vb = svg_numbers(target.get("viewBox"))
+                if len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+                    tf = compose(
+                        tf,
+                        self.viewport(
+                            (vb[0], vb[1], vb[2], vb[3]),
+                            (0, 0, w, h),
+                            target.get("preserveAspectRatio"),
+                        ),
+                    )
+                own = self.own_attrs(target)
+                opacity = float(inherit.get("_opacity", "1")) * float(
+                    own.pop("opacity", "1")
+                )
+                inherit.update({k: v for k, v in own.items() if k in SVG_INHERITED})
+                inherit["_opacity"] = str(opacity)
+                for child in target:
+                    if svg_tag(child) and svg_tag(child) not in SVG_SKIP:
+                        self.walk(child, inherit, tf)
+            else:
+                self.walk_target(target, inherit, tf)
+        finally:
+            self.depth -= 1
+
+    def walk_target(
+        self, target: ElementTree.Element, inherit: dict[str, str], tf: Transform
+    ) -> None:
+        """use の参照先を描く (defs の中にあっても描く)"""
+        tag = svg_tag(target)
+        if tag in ("linearGradient", "radialGradient", "marker", "", "defs"):
+            raise SvgError(f"use の参照先 <{tag}>")
+        self.walk(target, inherit, tf)
+
+    # -- 塗り・線 --
+
+    def paint(
+        self, value: str, attrs: dict[str, str], bbox: tuple[float, float, float, float]
+    ) -> tuple[str | None, float, Gradient | None]:
+        """fill / stroke の値を (色, 不透明度, グラデーション) にする"""
+        value = value.strip()
+        if m := SVG_URL_RE.match(value):
+            target = self.ids.get(m.group(1))
+            if target is not None and svg_tag(target) in (
+                "linearGradient",
+                "radialGradient",
+            ):
+                grad = self.gradient(target, bbox)
+                if len(grad.stops) == 1 or all(
+                    s[1:] == grad.stops[0][1:] for s in grad.stops
+                ):
+                    color, alpha = grad.first()
+                    return color, alpha, None
+                return grad.stops[0][1], 1.0, grad
+            if m.group(2).strip():  # url(#...) の後の代わりの色
+                return self.paint(m.group(2), attrs, bbox)
+            if target is None:
+                return None, 1.0, None  # 参照先が無い塗りは描かれない
+            raise SvgError("模様の塗り")
+        rgba = svg_rgba(value, attrs.get("color"))
+        if rgba is None:
+            return None, 1.0, None
+        return rgba[0], rgba[1], None
+
+    def gradient_attr(self, el: ElementTree.Element, name: str) -> str | None:
+        """グラデーションの属性 (href で参照する先から引き継ぐ)"""
+        seen = 0
+        node: ElementTree.Element | None = el
+        while node is not None and seen < 10:
+            attrs = svg_attrs(node)
+            if name in attrs:
+                return attrs[name]
+            href = attrs.get("href", "")
+            node = self.ids.get(href[1:]) if href.startswith("#") else None
+            seen += 1
+        return None
+
+    def gradient_stops(self, el: ElementTree.Element) -> list[tuple[float, str, float]]:
+        node: ElementTree.Element | None = el
+        for _ in range(10):
+            if node is None:
+                break
+            stops = [c for c in node if svg_tag(c) == "stop"]
+            if stops:
+                out: list[tuple[float, str, float]] = []
+                for stop in stops:
+                    a = self.own_attrs(stop)
+                    off = a.get("offset", "0").strip()
+                    pos = float(off[:-1]) / 100 if off.endswith("%") else float(off)
+                    pos = min(max(pos, out[-1][0] if out else 0.0), 1.0)
+                    rgba = svg_rgba(a.get("stop-color", "black"), a.get("color"))
+                    color, alpha = rgba if rgba else ("000000", 0.0)
+                    alpha *= float(a.get("stop-opacity", "1"))
+                    out.append((pos, color, alpha))
+                return out
+            href = node.get("href") or node.get(f"{{{XLINK_NS}}}href") or ""
+            node = self.ids.get(href[1:]) if href.startswith("#") else None
+        raise SvgError("グラデーションの色が無い")
+
+    def gradient(
+        self, el: ElementTree.Element, bbox: tuple[float, float, float, float]
+    ) -> Gradient:
+        """グラデーションを、図形 (SVG の座標で bbox) の塗りにする"""
+        stops = self.gradient_stops(el)
+        units = self.gradient_attr(el, "gradientUnits") or "objectBoundingBox"
+        gtf = svg_transform(self.gradient_attr(el, "gradientTransform"))
+        bx, by, bw, bh = bbox
+        bw, bh = bw or 1.0, bh or 1.0
+        user = units == "userSpaceOnUse"
+
+        def coord(name: str, default: str, ref: float) -> float:
+            value = self.gradient_attr(el, name) or default
+            if user:
+                return svg_length(value, ref=ref)
+            value = value.strip()
+            return float(value[:-1]) / 100 if value.endswith("%") else float(value)
+
+        def unit(p: Point) -> Point:
+            """図形の枠の中の割合 (0〜1) にする"""
+            p = apply(gtf, p)
+            if user:
+                return (p[0] - bx) / bw, (p[1] - by) / bh
+            return p
+
+        vw, vh = self.view
+        if svg_tag(el) == "linearGradient":
+            p1 = unit((coord("x1", "0%", vw), coord("y1", "0%", vh)))
+            p2 = unit((coord("x2", "100%", vw), coord("y2", "0%", vh)))
+            dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+            if dx == 0 and dy == 0:
+                return Gradient("linear", [stops[-1]])
+            theta = math.atan2(dy, dx)
+            cos, sin = math.cos(theta), math.sin(theta)
+            half = (abs(cos) + abs(sin)) / 2
+
+            def proj(p: Point) -> float:
+                return ((p[0] - 0.5) * cos + (p[1] - 0.5) * sin + half) / (2 * half)
+
+            return Gradient(
+                "linear",
+                remap_stops(stops, proj(p1), proj(p2)),
+                angle=math.degrees(theta) % 360,
+            )
+        diag = math.hypot(vw, vh) / math.sqrt(2)
+        cx, cy = unit((coord("cx", "50%", vw), coord("cy", "50%", vh)))
+        r = coord("r", "50%", diag)
+        if user:
+            r /= math.sqrt(bw * bh)
+        r *= math.sqrt(abs(gtf[0] * gtf[3] - gtf[1] * gtf[2]))
+        # PowerPoint の円のグラデーションは、真ん中から図形の枠のいちばん遠い角までが 0〜1
+        far = max(math.hypot(px - cx, py - cy) for px in (0, 1) for py in (0, 1))
+        return Gradient("radial", remap_stops(stops, 0.0, r / far), center=(cx, cy))
+
+    def shadow(self, attrs: dict[str, str], tf: Transform) -> tuple | None:
+        """filter の影を (横のずれ, 縦のずれ, ぼかし, 色, 不透明度) にする (スライドの px)"""
+        value = attrs.get("_filter", "none").strip()
+        if value == "none":
+            return None
+        m = SVG_URL_RE.match(value)
+        el = self.ids.get(m.group(1)) if m else None
+        if el is None or svg_tag(el) != "filter":
+            raise SvgError(f"filter {value}")
+        dx = dy = blur = 0.0
+        color, alpha = "000000", 1.0
+        found = False
+        allowed = {
+            "feDropShadow",
+            "feGaussianBlur",
+            "feOffset",
+            "feFlood",
+            "feComposite",
+            "feMerge",
+            "feMergeNode",
+            "feBlend",
+            "feColorMatrix",
+            "feComponentTransfer",
+            "feFuncA",
+            "feFuncR",
+            "feFuncG",
+            "feFuncB",
+        }
+        for node in el.iter():
+            tag = svg_tag(node)
+            if node is el or not tag:
+                continue
+            if tag not in allowed:
+                raise SvgError(f"filter の <{tag}>")
+            a = svg_attrs(node)
+            if tag == "feDropShadow":
+                found = True
+                dx, dy = float(a.get("dx", "2")), float(a.get("dy", "2"))
+                blur = (svg_numbers(a.get("stdDeviation")) or [2.0])[0]
+                rgba = svg_rgba(a.get("flood-color", "black"))
+                color = rgba[0] if rgba else "000000"
+                alpha = float(a.get("flood-opacity", "1")) * (rgba[1] if rgba else 0)
+            elif tag == "feGaussianBlur":
+                blur = (svg_numbers(a.get("stdDeviation")) or [0.0])[0]
+            elif tag == "feOffset":
+                found = True
+                dx, dy = float(a.get("dx", "0")), float(a.get("dy", "0"))
+            elif tag == "feFlood":
+                rgba = svg_rgba(a.get("flood-color", "black"))
+                opacity = float(a.get("flood-opacity", "1")) * (rgba[1] if rgba else 0)
+                if (
+                    opacity > 0
+                ):  # 透明な塗り (Figma の BackgroundImageFix) は影の色ではない
+                    color = rgba[0] if rgba else "000000"
+                    alpha = opacity
+            elif tag == "feFuncA" and a.get("type") == "linear":
+                alpha *= float(a.get("slope", "1"))
+            elif tag == "feColorMatrix" and a.get("type", "matrix") == "matrix":
+                values = svg_numbers(a.get("values"))
+                # 不透明度を 1 より大きくする行列 (Figma の hardAlpha) は影の濃さではない
+                if len(values) == 20 and values[18] <= 1:
+                    alpha = values[18]
+                    if any(values[i] for i in (4, 9, 14)):  # 色を決める行列
+                        color = "".join(
+                            f"{round(min(max(values[i], 0), 1) * 255):02X}"
+                            for i in (4, 9, 14)
+                        )
+        if not found:
+            raise SvgError("影ではない filter")
+        s = tf_scale(tf)
+        # SVG は座標の向きでずれるので、変形を当てたずれにする
+        sdx, sdy = apply((tf[0], tf[1], tf[2], tf[3], 0.0, 0.0), (dx, dy))
+        return sdx, sdy, blur * 2 * s, color, min(max(alpha, 0.0), 1.0)
+
+    def style(
+        self,
+        attrs: dict[str, str],
+        tf: Transform,
+        fill_default: str,
+        bbox: tuple[float, float, float, float],
+    ) -> Geom:
         opacity = float(attrs.get("_opacity", "1"))
-        stroke = svg_color(attrs.get("stroke", "none"), current)
-        dash = attrs.get("stroke-dasharray", "none").strip()
+        fill, fill_a, fill_grad = self.paint(
+            attrs.get("fill", fill_default), attrs, bbox
+        )
+        stroke, stroke_a, stroke_grad = self.paint(
+            attrs.get("stroke", "none"), attrs, bbox
+        )
+        if stroke_grad:
+            stroke, stroke_a = stroke_grad.first()
+        sw = svg_length(
+            attrs.get("stroke-width"), 1.0, ref=math.hypot(*self.view) / 1.414
+        )
+        dash_values = svg_numbers(attrs.get("stroke-dasharray", "none"))
+        if len(dash_values) % 2:
+            dash_values *= 2
+        dash = any(dash_values) and all(v >= 0 for v in dash_values)
+        cap = {"round": "rnd", "square": "sq"}.get(
+            attrs.get("stroke-linecap", "butt").strip(), "flat"
+        )
+        join = attrs.get("stroke-linejoin", "miter").strip()
         return Geom(
             "rect",
             0,
             0,
             0,
             0,
-            fill=svg_color(attrs.get("fill", fill_default), current),
-            stroke=stroke,
-            stroke_w=svg_length(attrs.get("stroke-width"), 1.0) * (tf[0] + tf[1]) / 2,
-            dash=dash not in ("none", "") and any(svg_numbers(dash)),
-            fill_alpha=opacity * float(attrs.get("fill-opacity", "1")),
-            stroke_alpha=opacity * float(attrs.get("stroke-opacity", "1")),
+            fill=fill,
+            stroke=stroke if sw > 0 else None,
+            stroke_w=sw * tf_scale(tf),
+            dash=dash,
+            dash_pattern=[v / sw for v in dash_values] if dash and sw else [],
+            cap=cap,
+            join=join if join in ("round", "bevel") else "miter",
+            fill_alpha=opacity * fill_a * float(attrs.get("fill-opacity", "1")),
+            stroke_alpha=opacity * stroke_a * float(attrs.get("stroke-opacity", "1")),
+            fill_grad=fill_grad,
+            shadow=self.shadow(attrs, tf),
         )
 
+    # -- 図形 --
+
     def box(self, tag: str, attrs: dict[str, str], tf: Transform) -> None:
-        g = self.style(attrs, tf, "black")
+        vw, vh = self.view
+        diag = math.hypot(vw, vh) / math.sqrt(2)
         if tag == "rect":
-            x, y = svg_length(attrs.get("x")), svg_length(attrs.get("y"))
-            w, h = svg_length(attrs.get("width")), svg_length(attrs.get("height"))
-            rx = attrs.get("rx") or attrs.get("ry")
-            radius = svg_length(rx) if rx else 0.0
-            g.kind = "roundRect" if radius > 0 else "rect"
-            g.name = "四角形"
+            x, y = (
+                svg_length(attrs.get("x"), ref=vw),
+                svg_length(attrs.get("y"), ref=vh),
+            )
+            w = svg_length(attrs.get("width"), ref=vw)
+            h = svg_length(attrs.get("height"), ref=vh)
+            rx_attr, ry_attr = attrs.get("rx"), attrs.get("ry")
+            rx = svg_length(rx_attr or ry_attr, ref=vw) if (rx_attr or ry_attr) else 0.0
+            ry = svg_length(ry_attr or rx_attr, ref=vh) if (rx_attr or ry_attr) else 0.0
+            rx, ry = min(max(rx, 0.0), w / 2), min(max(ry, 0.0), h / 2)
         else:
-            cx, cy = svg_length(attrs.get("cx")), svg_length(attrs.get("cy"))
+            cx = svg_length(attrs.get("cx"), ref=vw)
+            cy = svg_length(attrs.get("cy"), ref=vh)
             if tag == "circle":
-                rx = ry = svg_length(attrs.get("r"))
+                rx = ry = svg_length(attrs.get("r"), ref=diag)
             else:
-                rx, ry = svg_length(attrs.get("rx")), svg_length(attrs.get("ry"))
+                rx = svg_length(attrs.get("rx"), ref=vw)
+                ry = svg_length(attrs.get("ry"), ref=vh)
+                if attrs.get("rx") is None or attrs.get("ry") is None:
+                    rx = ry = rx or ry
             x, y, w, h = cx - rx, cy - ry, 2 * rx, 2 * ry
-            radius = 0.0
-            g.kind = "ellipse"
-            g.name = "円"
         if w <= 0 or h <= 0:
             return
-        g.x, g.y = apply(tf, (x, y))
-        g.w, g.h = w * tf[0], h * tf[1]
-        g.radius = min(radius * (tf[0] + tf[1]) / 2, g.w / 2, g.h / 2)
+        g = self.style(attrs, tf, "black", (x, y, w, h))
+        decomposed = tf_rotation(tf)
+        round_rect = tag == "rect" and abs(rx - ry) <= 0.5 and rx > 0
+        if decomposed is None or (tag == "rect" and rx > 0 and not round_rect):
+            # 斜めにする変形・縦横で違う角の丸みは、自由な形 (フリーフォーム) にする
+            if tag == "rect":
+                cmds = rect_path(x, y, w, h, rx, ry)
+            else:
+                cmds = ellipse_path(x + w / 2, y + h / 2, w / 2, h / 2)
+            g.kind = "path"
+            g.name = "図形"
+            g.path = transform_path(cmds, tf)
+            self.rotate_gradient(g, tf)
+            self.items.append(g)
+            return
+        sx, sy, angle = decomposed
+        sy = abs(sy)
+        angle = normalize_angle(angle)
+        center = apply(tf, (x + w / 2, y + h / 2))
+        sw, sh = w * sx, h * sy
+        if abs(abs(angle) - 90) < 0.01:  # 90 度回した図形は、縦横を入れ替えて回さない
+            if g.fill_grad:
+                g.fill_grad.angle += angle
+            sw, sh, angle = sh, sw, 0.0
+        elif abs(abs(angle) - 180) < 0.01:
+            angle = 0.0
+            if g.fill_grad:
+                g.fill_grad.angle += 180
+        g.kind = "rect" if tag == "rect" else "ellipse"
+        g.name = "四角形" if tag == "rect" else "円"
+        if round_rect:
+            g.kind = "roundRect"
+            g.radius = min(rx * (sx + sy) / 2, sw / 2, sh / 2)
+        g.x, g.y, g.w, g.h = center[0] - sw / 2, center[1] - sh / 2, sw, sh
+        g.rot = angle
         self.items.append(g)
 
+    @staticmethod
+    def rotate_gradient(g: Geom, tf: Transform) -> None:
+        """自由な形にした図形のグラデーションの向きを、変形の回転に合わせる"""
+        if g.fill_grad and g.fill_grad.kind == "linear":
+            g.fill_grad.angle += math.degrees(math.atan2(tf[1], tf[0]))
+
     def lines(self, tag: str, attrs: dict[str, str], tf: Transform) -> None:
+        vw, vh = self.view
         if tag == "line":
             pts = [
-                (svg_length(attrs.get("x1")), svg_length(attrs.get("y1"))),
-                (svg_length(attrs.get("x2")), svg_length(attrs.get("y2"))),
+                (
+                    svg_length(attrs.get("x1"), ref=vw),
+                    svg_length(attrs.get("y1"), ref=vh),
+                ),
+                (
+                    svg_length(attrs.get("x2"), ref=vw),
+                    svg_length(attrs.get("y2"), ref=vh),
+                ),
             ]
             cmds = [("M", [pts[0]]), ("L", [pts[1]])]
         elif tag in ("polyline", "polygon"):
@@ -1639,39 +2780,275 @@ class SvgConverter:
             cmds = parse_path(attrs.get("d", ""))
             if not cmds:
                 return
+        all_pts = [p for _, ps in cmds for p in ps]
+        xs, ys = [p[0] for p in all_pts], [p[1] for p in all_pts]
+        bbox = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
         closed = any(c == "Z" for c, _ in cmds)
-        g = self.style(attrs, tf, "none" if tag == "line" else "black")
+        g = self.style(attrs, tf, "none" if tag == "line" else "black", bbox)
         g.kind = "line" if tag == "line" else "path"
         g.name = "線" if tag in ("line", "polyline") or not closed else "図形"
-        g.path = [(c, [apply(tf, p) for p in ps]) for c, ps in cmds]
+        g.path = transform_path(cmds, tf)
+        self.rotate_gradient(g, tf)
         if tag == "line":
             g.fill = None
+            g.fill_grad = None
         sw_svg = svg_length(attrs.get("stroke-width"), 1.0)
         for key, end in (("marker-start", "head"), ("marker-end", "tail")):
-            m = re.match(r"\s*url\(\s*['\"]?#([^'\")\s]+)", attrs.get(key, ""))
+            m = SVG_URL_RE.match(attrs.get(key, ""))
             if m and m.group(1) in self.markers and g.stroke:
-                width, stroke_units = self.markers[m.group(1)]
-                ratio = width if stroke_units else width / max(sw_svg, 0.1)
+                marker = self.markers[m.group(1)]
+                ratio = (
+                    marker.width
+                    if marker.stroke_units
+                    else marker.width / max(sw_svg, 0.1)
+                )
                 setattr(g, end, arrow_size(ratio))
+                setattr(g, end + "_type", marker.kind)
         self.items.append(g)
+        m = SVG_URL_RE.match(attrs.get("marker-mid", ""))
+        if m and m.group(1) in self.markers:
+            self.mid_markers(g, self.markers[m.group(1)], sw_svg * tf_scale(tf))
+
+    def mid_markers(self, g: Geom, marker: SvgMarker, stroke_w: float) -> None:
+        """marker-mid (線の途中の頂点の印) は、丸の印だけを小さな円にして置く"""
+        if marker.kind != "oval":
+            raise SvgError("marker-mid の形")
+        size = marker.width * (stroke_w if marker.stroke_units else 1.0)
+        for _, pts in g.path[1:-1]:
+            if not pts:
+                continue
+            px, py = pts[-1]
+            dot = Geom(
+                "ellipse",
+                px - size / 2,
+                py - size / 2,
+                size,
+                size,
+                fill=g.stroke,
+                fill_alpha=g.stroke_alpha,
+                name="円",
+            )
+            self.items.append(dot)
+
+    def image(self, attrs: dict[str, str], tf: Transform) -> None:
+        vw, vh = self.view
+        x, y = svg_length(attrs.get("x"), ref=vw), svg_length(attrs.get("y"), ref=vh)
+        href = attrs.get("href", "").strip()
+        data, suffix = self.image_data(href)
+        iw, ih = image_size_from_bytes(data, suffix)
+        w = svg_length(attrs.get("width"), iw, ref=vw)
+        h = svg_length(attrs.get("height"), ih, ref=vh)
+        if w <= 0 or h <= 0:
+            return
+        par = (attrs.get("preserveAspectRatio") or "xMidYMid meet").split()
+        crop = (0.0, 0.0, 0.0, 0.0)
+        if par[0] != "none":
+            if len(par) > 1 and par[1] == "slice":
+                crop = cover_crop(iw, ih, w, h)
+            else:
+                x, y, w, h = contain(x, y, w, h, iw, ih, upscale=True)
+        decomposed = tf_rotation(tf)
+        if decomposed is None:
+            raise SvgError("斜めにした画像")
+        sx, sy, angle = decomposed
+        center = apply(tf, (x + w / 2, y + h / 2))
+        sw, sh = w * sx, h * abs(sy)
+        pic = Picture(
+            center[0] - sw / 2,
+            center[1] - sh / 2,
+            sw,
+            sh,
+            Path(f"image{suffix}"),
+            crop=crop,
+            name="画像",
+            data=data,
+            rot=normalize_angle(angle),
+            alpha=float(attrs.get("_opacity", "1")),
+        )
+        self.items.append(pic)
+
+    def image_data(self, href: str) -> tuple[bytes, str]:
+        """image の href の中身と拡張子 (data: URL か、SVG のファイルからの相対パス)"""
+        if m := re.match(r"data:image/(png|jpeg|jpg|gif);base64,(.*)$", href, re.S):
+            suffix = "." + m.group(1).replace("jpeg", "jpg")
+            try:
+                return base64.b64decode(re.sub(r"\s+", "", m.group(2))), suffix
+            except ValueError as e:
+                raise SvgError("画像の data: URL") from e
+        if not href or re.match(r"^[a-z][a-z0-9+.-]*:", href, re.I):
+            raise SvgError(f"画像 {href[:40]}")
+        path = Path(unescape(href))
+        if not path.is_absolute() and self.base_dir is not None:
+            path = self.base_dir / path
+        if path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif"):
+            raise SvgError(f"画像 {href}")
+        if not path.is_file():
+            raise SvgError(f"画像がありません {href}")
+        return path.read_bytes(), path.suffix.lower()
+
+    def foreign_object(
+        self, el: ElementTree.Element, attrs: dict[str, str], tf: Transform
+    ) -> None:
+        """foreignObject の HTML の文字 (Mermaid・draw.io のラベルなど) を、枠の真ん中に置いた
+        文字にする。文字だけの HTML (div・span・p・b・br など) に限る"""
+        inline = {
+            "div",
+            "span",
+            "p",
+            "b",
+            "strong",
+            "i",
+            "em",
+            "u",
+            "br",
+            "font",
+            "label",
+        }
+        lines: list[list[Run]] = [[]]
+        size = svg_length(attrs.get("font-size"), 16.0, ref=16.0)
+        color = attrs.get("color") or attrs.get("fill") or "black"
+
+        def visit(
+            node: ElementTree.Element, bold: bool, italic: bool, col: str
+        ) -> None:
+            nonlocal size
+            tag = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else ""
+            if node is not el and tag not in inline:
+                raise SvgError(f"foreignObject の <{tag}>")
+            css = css_declarations(node.get("style", ""))
+            if "font-size" in css:
+                try:
+                    size = svg_length(css["font-size"], size, size)
+                except SvgError:
+                    pass
+            weight = css.get("font-weight", "")
+            bold = (
+                bold
+                or tag in ("b", "strong")
+                or weight in ("bold", "bolder")
+                or (weight.isdigit() and int(weight) >= 600)
+            )
+            italic = italic or tag in ("i", "em") or css.get("font-style") == "italic"
+            col = css.get("color") or node.get("color") or col
+            if tag == "br":
+                lines.append([])
+            elif tag in ("div", "p") and lines[-1] and node is not el:
+                lines.append([])
+            if node.text and tag != "br":
+                lines[-1].append(Run(node.text, bold=bold, italic=italic, color=col))
+            for child in node:
+                visit(child, bold, italic, col)
+                if child.tail:
+                    lines[-1].append(
+                        Run(child.tail, bold=bold, italic=italic, color=col)
+                    )
+
+        visit(el, False, False, color)
+        texts = []
+        for runs in lines:
+            for run in runs:
+                run.text = re.sub(r"\s+", " ", run.text)
+            text = "".join(r.text for r in runs).strip()
+            if text:
+                texts.append(runs)
+        if not texts:
+            return
+        vw, vh = self.view
+        x, y = svg_length(attrs.get("x"), ref=vw), svg_length(attrs.get("y"), ref=vh)
+        w = svg_length(attrs.get("width"), 0.0, ref=vw)
+        h = svg_length(attrs.get("height"), 0.0, ref=vh)
+        line_h = size * SVG_TEXT_LINE
+        top = y + h / 2 - line_h * len(texts) / 2
+        for i, runs in enumerate(texts):
+            base = dict(attrs)
+            base["text-anchor"] = "middle"
+            baseline = top + i * line_h + SVG_TEXT_BASELINE * size
+            line = self.make_line(base, x + w / 2, baseline, size, tf)
+            for run in runs:
+                rgba = svg_rgba(run.color or "black", attrs.get("color"))
+                run.color = rgba[0] if rgba else None
+                if run.color == line.color:
+                    run.color = None
+            runs[0].text = runs[0].text.lstrip()
+            runs[-1].text = runs[-1].text.rstrip()
+            line.runs = [r for r in runs if r.text]
+            self.items.append(line)
+
+    def make_line(
+        self, a: dict[str, str], x: float, y: float, size: float, tf: Transform
+    ) -> SvgText:
+        """SVG の座標 (x, y) を基準点 (ベースライン) にした、文字の 1 行 (中身は空)"""
+        angle = text_angle(tf)
+        px, py = apply(tf, (x, y))
+        color = self.text_color(a.get("fill", "black"), a) or TEXT
+        return SvgText(
+            px,
+            py,
+            a.get("text-anchor", "start").strip(),
+            size * tf_scale(tf),
+            color,
+            [],
+            rot=normalize_angle(angle),
+            local=(x, y),
+            tf=tf,
+        )
+
+    # -- 文字 --
+
+    @staticmethod
+    def fonts(family: str) -> tuple[str | None, str | None]:
+        """font-family の先頭の名前から、(英数の字体, 日本語の字体) を決める (既定なら None)"""
+        first = family.split(",")[0].strip().strip("'\"").lower()
+        if first in MONO_FAMILIES:
+            return MONO_FONT, None
+        if first in SERIF_FAMILIES:
+            return SERIF_FONT, SERIF_EA_FONT
+        return None, None
 
     def text(
         self, el: ElementTree.Element, attrs: dict[str, str], tf: Transform
     ) -> None:
-        scale = (tf[0] + tf[1]) / 2
         lines: list[SvgText] = []
+        vw, vh = self.view
 
         def size_of(a: dict[str, str]) -> float:
-            return svg_length(a.get("font-size"), 16.0)
+            return svg_length(a.get("font-size"), 16.0, ref=16.0)
+
+        def vertical_of(a: dict[str, str]) -> bool:
+            mode = a.get("writing-mode", "").strip()
+            return mode in ("tb", "tb-rl", "vertical-rl", "vertical-lr")
 
         def new_line(a: dict[str, str], x: float, y: float) -> SvgText:
             size = size_of(a)
-            baseline = a.get("dominant-baseline", "").strip()
-            shift = {"middle": 0.35, "central": 0.35, "hanging": 0.8}.get(baseline, 0.0)
+            vertical = vertical_of(a)
+            baseline = (
+                a.get("dominant-baseline") or a.get("alignment-baseline") or ""
+            ).strip()
+            shift = {
+                "middle": 0.35,
+                "central": 0.35,
+                "hanging": 0.8,
+                "text-before-edge": 0.8,
+                "text-top": 0.8,
+            }.get(baseline, 0.0)
+            angle = text_angle(tf)
+            if vertical:
+                angle = 0.0  # 縦書きは回さない
+            # dominant-baseline の分は、文字の向きに沿って動かす
             px, py = apply(tf, (x, y + shift * size))
-            color = svg_color(a.get("fill", "black"), a.get("color")) or TEXT
+            fill = a.get("fill", "black")
+            color = self.text_color(fill, a) or TEXT
             line = SvgText(
-                px, py, a.get("text-anchor", "start"), size * scale, color, []
+                px,
+                py,
+                a.get("text-anchor", "start").strip(),
+                size * tf_scale(tf),
+                color,
+                [],
+                rot=normalize_angle(angle),
+                vertical=vertical,
+                local=(x, y),
+                tf=tf,
             )
             lines.append(line)
             return line
@@ -1684,14 +3061,26 @@ class SvgConverter:
             bold = weight in ("bold", "bolder") or (
                 weight.isdigit() and int(weight) >= 600
             )
-            color = svg_color(a.get("fill", "black"), a.get("color"))
+            color = self.text_color(a.get("fill", "black"), a)
+            decoration = a.get("text-decoration", "")
+            latin, ea = self.fonts(a.get("font-family", ""))
+            spacing = a.get("letter-spacing", "normal").strip()
             line = lines[-1]
             line.runs.append(
                 Run(
                     s,
                     bold=bold,
-                    italic=a.get("font-style") == "italic",
+                    italic=a.get("font-style", "").strip() in ("italic", "oblique"),
                     color=None if color == line.color else color,
+                    underline="underline" in decoration,
+                    strike="line-through" in decoration,
+                    font=latin,
+                    ea_font=ea,
+                    spacing=(
+                        svg_length(spacing, 0.0, size_of(a)) * tf_scale(tf)
+                        if spacing != "normal"
+                        else 0.0
+                    ),
                 )
             )
 
@@ -1703,25 +3092,56 @@ class SvgConverter:
                     pass
                 elif tag == "tspan":
                     ca = dict(a)
-                    ca.update(svg_attrs(child))
-                    if any(k in child.attrib for k in ("x", "y", "dy")):
+                    ca.update(self.own_attrs(child))
+                    if ca.get("display", "") == "none":
+                        add(child.tail, a)
+                        continue
+                    if any(k in child.attrib for k in ("x", "y", "dx", "dy")):
                         last = lines[-1]
-                        x0 = (last.x - tf[2]) / tf[0]
-                        y0 = (last.y - tf[3]) / tf[1]
-                        x = svg_numbers(child.get("x"))[:1] or [x0]
-                        y = svg_numbers(child.get("y"))[:1] or [y0]
-                        dy = svg_length(child.get("dy"), 0.0, size_of(ca))
-                        new_line(ca, x[0], y[0] + dy)
+                        x0, y0 = last.local
+                        size = size_of(ca)
+                        if "x" not in child.attrib:
+                            # 続きの位置: 前の行の始まりから、その文字の幅だけ右
+                            x0 += (
+                                max_content_width(last.runs, size_of(a))
+                                / tf_scale(tf)
+                                * (1.0 if last.anchor == "start" else 0.0)
+                            )
+                        x = [
+                            svg_length(v, 0.0, size, vw)
+                            for v in (child.get("x") or "")
+                            .replace(",", " ")
+                            .split()[:1]
+                        ] or [x0]
+                        y = [
+                            svg_length(v, 0.0, size, vh)
+                            for v in (child.get("y") or "")
+                            .replace(",", " ")
+                            .split()[:1]
+                        ] or [y0]
+                        dx = svg_length(
+                            (child.get("dx") or "0").split()[0], 0.0, size, vw
+                        )
+                        dy = svg_length(
+                            (child.get("dy") or "0").split()[0], 0.0, size, vh
+                        )
+                        new_line(ca, x[0] + dx, y[0] + dy)
                         lines[-1].anchor = ca.get(
                             "text-anchor", a.get("text-anchor", "start")
-                        )
+                        ).strip()
                     visit(child, ca)
+                elif tag == "a":
+                    visit(child, a)
                 else:
                     raise SvgError(f"<text> の中の <{tag}>")
                 add(child.tail, a)
 
-        x = (svg_numbers(attrs.get("x")) or [0.0])[0]
-        y = (svg_numbers(attrs.get("y")) or [0.0])[0]
+        def first(name: str, ref: float) -> float:
+            values = (attrs.get(name) or "0").replace(",", " ").split()
+            return svg_length(values[0] if values else "0", 0.0, size_of(attrs), ref)
+
+        x = first("x", vw) + first("dx", vw)
+        y = first("y", vh) + first("dy", vh)
         new_line(attrs, x, y)
         visit(el, attrs)
         for line in lines:
@@ -1733,6 +3153,11 @@ class SvgConverter:
                 line.runs[0].text = line.runs[0].text.lstrip()
                 line.runs[-1].text = line.runs[-1].text.rstrip()
                 self.items.append(line)
+
+    def text_color(self, fill: str, attrs: dict[str, str]) -> str | None:
+        """文字の色。グラデーションは最初の色にする"""
+        color, _, grad = self.paint(fill, attrs, (0.0, 0.0, 1.0, 1.0))
+        return grad.first()[0] if grad else color
 
     # -- 整える --
 
@@ -1794,32 +3219,56 @@ class SvgConverter:
                     continue
                 break
 
+    def text_mid(self, t: SvgText, g: Geom) -> Point:
+        """文字の行の真ん中を、図形 g を回す前の位置で表したもの"""
+        bx, by, bw, bh = t.box()
+        center = (bx + bw / 2, by + bh / 2)
+        gx, gy, gw, gh = self.bbox(g)
+        return rotate_point(center, (gx + gw / 2, gy + gh / 2), -g.rot)
+
     def place_texts(self) -> None:
         """箱 (四角・円・閉じた形) の中にある文字を、その図形の文字にする"""
         cx, cy, cw, ch = self.canvas
         for item in list(self.items):
-            if not isinstance(item, SvgText):
+            if not isinstance(item, SvgText) or item.vertical:
                 continue
-            mid_x = item.left + item.width / 2
-            mid_y = item.y - 0.35 * item.size
             best: Geom | None = None
-            for g in self.items[: self.items.index(item)]:
+            index = self.items.index(item)
+            tx0, ty0, tx1, ty1 = self.item_bounds(item)
+            for gi, g in enumerate(self.items[:index]):
                 if not isinstance(g, Geom) or g.kind == "line":
+                    continue
+                # 図形と文字の間に描く図形が文字に重なるなら、図形の文字にすると重なりの順が
+                # 変わり (文字が下になって隠れる)、見た目が変わるので付けない
+                if any(
+                    self.overlaps(self.item_bounds(o), (tx0, ty0, tx1, ty1))
+                    for o in self.items[gi + 1 : index]
+                    if not isinstance(o, SvgText)
+                ):
                     continue
                 if g.kind == "path" and not any(c == "Z" for c, _ in g.path):
                     continue
                 if not (g.fill or g.stroke):
                     continue
+                if abs(normalize_angle(item.rot - g.rot)) > 0.5:
+                    continue
                 gx, gy, gw, gh = self.bbox(g)
                 if gw * gh >= 0.9 * cw * ch:  # 図全体の背景には付けない
                     continue
+                mid_x, mid_y = self.text_mid(item, g)
+                mid_y += (SVG_TEXT_BASELINE - SVG_TEXT_LINE / 2 - 0.35) * item.size
                 if not (gx <= mid_x <= gx + gw and gy <= mid_y <= gy + gh):
                     continue
                 if item.width > gw + 1:
                     continue
                 others = self.texts.get(id(g), [])
                 if others and (
-                    others[0].anchor != item.anchor or abs(others[0].x - item.x) > 1
+                    others[0].anchor != item.anchor
+                    or abs(
+                        self.anchor_local(others[0], g)[0]
+                        - self.anchor_local(item, g)[0]
+                    )
+                    > 1
                 ):
                     continue
                 if best is None or gw * gh < self.bbox(best)[2] * self.bbox(best)[3]:
@@ -1827,6 +3276,17 @@ class SvgConverter:
             if best is not None:
                 self.texts.setdefault(id(best), []).append(item)
                 self.items.remove(item)
+
+    @staticmethod
+    def overlaps(
+        a: tuple[float, float, float, float], b: tuple[float, float, float, float]
+    ) -> bool:
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+    def anchor_local(self, t: SvgText, g: Geom) -> Point:
+        """文字の基準点を、図形 g を回す前の位置で表したもの"""
+        gx, gy, gw, gh = self.bbox(g)
+        return rotate_point((t.x, t.y), (gx + gw / 2, gy + gh / 2), -g.rot)
 
     @staticmethod
     def bbox(g: Geom) -> tuple[float, float, float, float]:
@@ -1838,52 +3298,69 @@ class SvgConverter:
 
     def finish(self, g: Geom) -> None:
         """図形の位置を決め、中の文字を段落にする"""
+        lines = sorted(
+            self.texts.get(id(g), []), key=lambda t: self.anchor_local(t, g)[1]
+        )
+        anchors = [self.anchor_local(t, g) for t in lines]
         if g.kind in ("line", "path"):
             g.x, g.y, g.w, g.h = self.bbox(g)
             if g.kind == "line":
                 (x1, y1), (x2, y2) = g.path[0][1][0], g.path[-1][1][-1]
                 g.flip_h, g.flip_v = x2 < x1, y2 < y1
             g.path = [(c, [(p[0] - g.x, p[1] - g.y) for p in ps]) for c, ps in g.path]
-        lines = sorted(self.texts.get(id(g), []), key=lambda t: t.y)
         if not lines:
             return
         first = lines[0]
+        fx, fy = anchors[0]
+        # 楕円・角の丸い四角は、PowerPoint が図形の内側に文字の枠を取るので、その分を引く
+        if g.kind == "ellipse":
+            pre_x, pre_y = (
+                g.w * (1 - math.sqrt(0.5)) / 2,
+                g.h * (1 - math.sqrt(0.5)) / 2,
+            )
+        elif g.kind == "roundRect":
+            pre_x = pre_y = g.radius * (1 - math.sqrt(0.5))
+        else:
+            pre_x = pre_y = 0.0
         g.align = {"middle": "ctr", "end": "r"}.get(first.anchor, "l")
         if g.align == "ctr":
-            d = first.x - (g.x + g.w / 2)
+            d = fx - (g.x + g.w / 2)
             g.inset_l, g.inset_r = max(2 * d, 0.0), max(-2 * d, 0.0)
         elif g.align == "l":
-            g.inset_l = first.x - g.x
+            g.inset_l = max(fx - g.x - pre_x, 0.0)
         else:
-            g.inset_r = g.x + g.w - first.x
-        g.inset_t = first.top - g.y
+            g.inset_r = max(g.x + g.w - fx - pre_x, 0.0)
+        g.inset_t = max(fy - SVG_TEXT_BASELINE * first.size - g.y - pre_y, 0.0)
         bottom: float | None = None  # 前の行の下端
-        for line in lines:
+        for line, (_, ay) in zip(lines, anchors):
             para = line.para(g.align)
-            top = line.top
+            top = ay - SVG_TEXT_BASELINE * line.size
             if bottom is not None:
                 para.space_before = max(top - bottom, 0.0)
                 top = max(top, bottom)
             bottom = top + para.line
             g.paras.append(para)
-        inner = g.w - g.inset_l - g.inset_r
+        inner = g.w - 2 * pre_x - g.inset_l - g.inset_r
         g.wrap = all(t.width <= inner for t in lines)
 
     def free_text(self, t: SvgText) -> TextBox:
         align = {"middle": "ctr", "end": "r"}.get(t.anchor, "l")
+        x, y, w, h = t.box()
         return TextBox(
-            t.left,
-            t.top,
-            t.width,
-            t.size * SVG_TEXT_LINE,
+            x,
+            y,
+            w,
+            h,
             [t.para(align)],
             wrap=False,
             name="テキスト",
+            rot=t.rot,
+            vert=t.vertical,
         )
 
     @staticmethod
-    def glue(line: Geom, items: list[Geom | TextBox]) -> None:
-        """直線の端が箱の辺の真ん中にあれば、その箱につなぐ"""
+    def glue(line: Geom, items: list[Geom | TextBox | Picture]) -> None:
+        """直線の端が箱の辺の真ん中 (円は上下左右と斜めの 8 か所) にあれば、その箱につなぐ"""
         start = (
             line.x + (line.w if line.flip_h else 0),
             line.y + (line.h if line.flip_v else 0),
@@ -1895,14 +3372,27 @@ class SvgConverter:
         for attr, p in (("glue_start", start), ("glue_end", end)):
             best = None
             for g in items:
-                if not isinstance(g, Geom) or g.kind not in ("rect", "roundRect"):
+                if not isinstance(g, Geom) or g.rot:
                     continue
-                sites = [
-                    (g.x + g.w / 2, g.y),  # 0: 上
-                    (g.x, g.y + g.h / 2),  # 1: 左
-                    (g.x + g.w / 2, g.y + g.h),  # 2: 下
-                    (g.x + g.w, g.y + g.h / 2),  # 3: 右
-                ]
+                if g.kind in ("rect", "roundRect"):
+                    sites = [
+                        (g.x + g.w / 2, g.y),  # 0: 上
+                        (g.x, g.y + g.h / 2),  # 1: 左
+                        (g.x + g.w / 2, g.y + g.h),  # 2: 下
+                        (g.x + g.w, g.y + g.h / 2),  # 3: 右
+                    ]
+                elif g.kind == "ellipse":
+                    # 上から反時計回りに 45 度ずつ (PowerPoint の楕円の接続点の順)
+                    cx, cy = g.x + g.w / 2, g.y + g.h / 2
+                    sites = [
+                        (
+                            cx - g.w / 2 * math.sin(math.radians(45 * i)),
+                            cy - g.h / 2 * math.cos(math.radians(45 * i)),
+                        )
+                        for i in range(8)
+                    ]
+                else:
+                    continue
                 for idx, site in enumerate(sites):
                     dist = math.dist(p, site)
                     if dist <= SVG_GLUE_DISTANCE and (best is None or dist < best[0]):
@@ -1912,16 +3402,25 @@ class SvgConverter:
 
 
 def svg_drawing(
-    data: bytes, x: float, y: float, w: float, h: float, alt: str = ""
+    data: bytes,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    alt: str = "",
+    base: Path | None = None,
 ) -> Drawing:
-    """SVG を、PowerPoint の図形のグループにする。できなければ SvgError"""
+    """SVG を、PowerPoint の図形のグループにする。できなければ SvgError
+
+    base は、SVG の中の画像 (<image href="...">) の相対パスの基準のフォルダ。
+    """
     try:
         root = ElementTree.fromstring(data)
     except ElementTree.ParseError as e:
         raise SvgError("SVG として読めない") from e
     try:
-        items = SvgConverter(root, (x, y, w, h)).convert()
-    except (ValueError, ZeroDivisionError) as e:
+        items = SvgConverter(root, (x, y, w, h), base).convert()
+    except (ValueError, ZeroDivisionError, IndexError) as e:
         raise SvgError(f"数の書き方 ({e})") from e
     if not items:
         raise SvgError("図形が無い")
@@ -1963,7 +3462,7 @@ class Layout:
         # 仮の画像 (placeholder.svg) は差し替えるものなので、画像のまま (「図の変更」で替えられる)
         if path.suffix.lower() == ".svg" and path.name != "placeholder.svg":
             try:
-                return svg_drawing(path.read_bytes(), x, y, w, h, alt)
+                return svg_drawing(path.read_bytes(), x, y, w, h, alt, path.parent)
             except SvgError as e:
                 self.warn.append(
                     f"SVG の図を PowerPoint の図形にできないので、画像のまま入れました"
@@ -2486,6 +3985,8 @@ class Layout:
 
 
 def scale_para(para: Para, s: float) -> None:
+    for run in para.runs:
+        run.spacing *= s
     para.size *= s
     para.line *= s
     para.space_before *= s
@@ -2520,6 +4021,9 @@ def scale_shape(shape: Shape | Geom, ox: float, oy: float, s: float) -> None:
     elif isinstance(shape, Geom):
         shape.stroke_w *= s
         shape.radius *= s
+        if shape.shadow:
+            dx, dy, blur, color, alpha = shape.shadow
+            shape.shadow = (dx * s, dy * s, blur * s, color, alpha)
         shape.inset_l *= s
         shape.inset_r *= s
         shape.inset_t *= s
@@ -2640,6 +4144,16 @@ class Package:
             self.media[path] = name
         return self.media[path]
 
+    def add_media_bytes(self, data: bytes, suffix: str) -> str:
+        """中身から画像を入れる (同じ中身は 1 つにまとめる)"""
+        key = Path(f"<data>/{hashlib.sha1(data).hexdigest()}{suffix}")
+        if key not in self.media:
+            ext = ".jpeg" if suffix.lower() == ".jpg" else suffix.lower()
+            name = f"ppt/media/image{len(self.media) + 1}{ext}"
+            self.add(name, data)
+            self.media[key] = name
+        return self.media[key]
+
     def fallback_png(self) -> str:
         if not self.fallback:
             self.fallback = "ppt/media/fallback.png"
@@ -2743,9 +4257,12 @@ class SlideWriter:
         return self.table(s)
 
     @staticmethod
-    def xfrm(x: float, y: float, w: float, h: float, tag: str = "a:xfrm") -> str:
+    def xfrm(
+        x: float, y: float, w: float, h: float, tag: str = "a:xfrm", rot: float = 0.0
+    ) -> str:
+        angle = f' rot="{round(rot % 360 * 60000)}"' if rot % 360 else ""
         return (
-            f'<{tag}><a:off x="{emu(x)}" y="{emu(y)}"/>'
+            f'<{tag}{angle}><a:off x="{emu(x)}" y="{emu(y)}"/>'
             f'<a:ext cx="{max(emu(w), 0)}" cy="{max(emu(h), 0)}"/></{tag}>'
         )
 
@@ -2761,7 +4278,11 @@ class SlideWriter:
 
     def picture(self, s: Picture) -> str:
         sid = self.shape_id()
-        media = self.package.add_media(s.path)
+        media = (
+            self.package.add_media_bytes(s.data, s.path.suffix)
+            if s.data is not None
+            else self.package.add_media(s.path)
+        )
         target = "../" + media.removeprefix("ppt/")
         if media.endswith(".svg"):
             png = self.rel(
@@ -2773,7 +4294,12 @@ class SlideWriter:
                 f'<asvg:svgBlip xmlns:asvg="{SVG_NS}" r:embed="{svg}"/></a:ext></a:extLst></a:blip>'
             )
         else:
-            blip = f'<a:blip r:embed="{self.rel("image", target)}"/>'
+            alpha = (
+                f'<a:alphaModFix amt="{round(s.alpha * 100000)}"/>'
+                if s.alpha < 1
+                else ""
+            )
+            blip = f'<a:blip r:embed="{self.rel("image", target)}">{alpha}</a:blip>'
         left, top, right, bottom = (round(v * 100000) for v in s.crop)
         crop = (
             f'<a:srcRect l="{left}" t="{top}" r="{right}" b="{bottom}"/>'
@@ -2784,7 +4310,7 @@ class SlideWriter:
             f'<p:pic><p:nvPicPr><p:cNvPr id="{sid}" name="{esc(s.name)} {sid}" descr="{esc(s.alt)}"/>'
             '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
             f"<p:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill>"
-            f"<p:spPr>{self.xfrm(s.x, s.y, s.w, s.h)}"
+            f"<p:spPr>{self.xfrm(s.x, s.y, s.w, s.h, rot=s.rot)}"
             '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
         )
 
@@ -2801,22 +4327,29 @@ class SlideWriter:
             else ""
         )
         body = self.body_pr(
-            s.wrap, s.inset_l, s.inset_t, s.inset_r, s.inset_b, s.anchor
+            s.wrap, s.inset_l, s.inset_t, s.inset_r, s.inset_b, s.anchor, s.vert
         )
         return (
             f'<p:sp><p:nvSpPr><p:cNvPr id="{sid}" name="{esc(s.name)} {sid}"/>'
             '<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
-            f"<p:spPr>{self.xfrm(s.x, s.y, s.w, s.h)}"
+            f"<p:spPr>{self.xfrm(s.x, s.y, s.w, s.h, rot=s.rot)}"
             f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{fill}{line}</p:spPr>'
             f"<p:txBody>{body}{''.join(self.paragraph(p) for p in s.paras)}</p:txBody></p:sp>"
         )
 
     @staticmethod
     def body_pr(
-        wrap: bool, left: float, top: float, right: float, bottom: float, anchor: str
+        wrap: bool,
+        left: float,
+        top: float,
+        right: float,
+        bottom: float,
+        anchor: str,
+        vert: bool = False,
     ) -> str:
+        direction = ' vert="eaVert"' if vert else ""
         return (
-            f'<a:bodyPr wrap="{"square" if wrap else "none"}" lIns="{emu(left)}" '
+            f'<a:bodyPr{direction} wrap="{"square" if wrap else "none"}" lIns="{emu(left)}" '
             f'tIns="{emu(top)}" rIns="{emu(right)}" bIns="{emu(bottom)}" '
             f'anchor="{anchor}" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>'
         )
@@ -2827,7 +4360,11 @@ class SlideWriter:
         sid = self.shape_id()
         ids = {id(g): self.shape_id() for g in d.items if isinstance(g, Geom)}
         children = "".join(
-            self.geom(g, ids) if isinstance(g, Geom) else self.textbox(g)
+            self.geom(g, ids)
+            if isinstance(g, Geom)
+            else self.picture(g)
+            if isinstance(g, Picture)
+            else self.textbox(g)
             for g in d.items
         )
         boxes = [(g.x, g.y, g.x + g.w, g.y + g.h) for g in d.items]
@@ -2853,16 +4390,69 @@ class SlideWriter:
     def line_props(self, g: Geom) -> str:
         if not g.stroke:
             return "<a:ln><a:noFill/></a:ln>"
-        dash = "dash" if g.dash else "solid"
+        if g.dash_pattern:
+            pairs = list(zip(g.dash_pattern[0::2], g.dash_pattern[1::2]))
+            dash = (
+                "<a:custDash>"
+                + "".join(
+                    f'<a:ds d="{max(round(d * 100000), 1)}" sp="{max(round(sp * 100000), 1)}"/>'
+                    for d, sp in pairs
+                )
+                + "</a:custDash>"
+            )
+        else:
+            dash = f'<a:prstDash val="{"dash" if g.dash else "solid"}"/>'
+        join = {"round": "<a:round/>", "bevel": "<a:bevel/>"}.get(
+            g.join, '<a:miter lim="800000"/>'
+        )
         ends = "".join(
-            f'<a:{tag} type="triangle" w="{size}" len="{size}"/>'
-            for tag, size in (("headEnd", g.head), ("tailEnd", g.tail))
+            f'<a:{tag} type="{kind}" w="{size}" len="{size}"/>'
+            for tag, size, kind in (
+                ("headEnd", g.head, g.head_type),
+                ("tailEnd", g.tail, g.tail_type),
+            )
             if size
         )
         return (
-            f'<a:ln w="{emu(g.stroke_w)}" cap="flat">'
+            f'<a:ln w="{emu(g.stroke_w)}" cap="{g.cap}">'
             f"{self.color(g.stroke, g.stroke_alpha)}"
-            f'<a:prstDash val="{dash}"/><a:miter lim="800000"/>{ends}</a:ln>'
+            f"{dash}{join}{ends}</a:ln>"
+        )
+
+    @staticmethod
+    def gradient(grad: Gradient, alpha: float) -> str:
+        stops = "".join(
+            f'<a:gs pos="{round(pos * 100000)}"><a:srgbClr val="{color}">'
+            + (f'<a:alpha val="{round(a * alpha * 100000)}"/>' if a * alpha < 1 else "")
+            + "</a:srgbClr></a:gs>"
+            for pos, color, a in grad.stops
+        )
+        if grad.kind == "linear":
+            shade = f'<a:lin ang="{round(grad.angle % 360 * 60000)}" scaled="1"/>'
+        else:
+            cx, cy = grad.center
+            rect = (
+                f'l="{round(cx * 100000)}" t="{round(cy * 100000)}" '
+                f'r="{round((1 - cx) * 100000)}" b="{round((1 - cy) * 100000)}"'
+            )
+            shade = f'<a:path path="circle"><a:fillToRect {rect}/></a:path>'
+        return (
+            f'<a:gradFill flip="none" rotWithShape="1"><a:gsLst>{stops}</a:gsLst>'
+            f"{shade}</a:gradFill>"
+        )
+
+    @staticmethod
+    def effects(g: Geom) -> str:
+        if not g.shadow:
+            return ""
+        dx, dy, blur, color, alpha = g.shadow
+        dist = math.hypot(dx, dy)
+        angle = math.degrees(math.atan2(dy, dx)) % 360 if dist else 0.0
+        return (
+            f'<a:effectLst><a:outerShdw blurRad="{emu(blur)}" dist="{emu(dist)}" '
+            f'dir="{round(angle * 60000)}" algn="ctr" rotWithShape="0">'
+            f'<a:srgbClr val="{color}"><a:alpha val="{round(alpha * 100000)}"/>'
+            "</a:srgbClr></a:outerShdw></a:effectLst>"
         )
 
     def geom(self, g: Geom, ids: dict[int, int]) -> str:
@@ -2883,7 +4473,7 @@ class SlideWriter:
                 f"<p:cxnSp><p:nvCxnSpPr>{name}<p:cNvCxnSpPr>{glue}</p:cNvCxnSpPr><p:nvPr/>"
                 f"</p:nvCxnSpPr><p:spPr>{xfrm}"
                 '<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>'
-                f"<a:noFill/>{line}</p:spPr></p:cxnSp>"
+                f"<a:noFill/>{line}{self.effects(g)}</p:spPr></p:cxnSp>"
             )
         if g.kind == "path":
             geometry = self.cust_geom(g)
@@ -2895,7 +4485,10 @@ class SlideWriter:
             )
         else:
             geometry = f'<a:prstGeom prst="{g.kind}"><a:avLst/></a:prstGeom>'
-        fill = self.color(g.fill, g.fill_alpha) if g.fill else "<a:noFill/>"
+        if g.fill_grad:
+            fill = self.gradient(g.fill_grad, g.fill_alpha)
+        else:
+            fill = self.color(g.fill, g.fill_alpha) if g.fill else "<a:noFill/>"
         if g.paras:
             body = self.body_pr(g.wrap, g.inset_l, g.inset_t, g.inset_r, 0, "t")
             paras = "".join(self.paragraph(p) for p in g.paras)
@@ -2906,7 +4499,8 @@ class SlideWriter:
             paras = f'<a:p><a:pPr algn="ctr"/>{end}</a:p>'
         return (
             f"<p:sp><p:nvSpPr>{name}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
-            f"<p:spPr>{self.xfrm(g.x, g.y, g.w, g.h)}{geometry}{fill}{line}</p:spPr>"
+            f"<p:spPr>{self.xfrm(g.x, g.y, g.w, g.h, rot=g.rot)}{geometry}{fill}{line}"
+            f"{self.effects(g)}</p:spPr>"
             f"<p:txBody>{body}{paras}</p:txBody></p:sp>"
         )
 
@@ -2920,7 +4514,7 @@ class SlideWriter:
                 continue
             inner = "".join(f'<a:pt x="{emu(x)}" y="{emu(y)}"/>' for x, y in pts)
             cmds.append(f"<{tags[c]}>{inner}</{tags[c]}>")
-        fill = "" if g.fill else ' fill="none"'
+        fill = "" if g.fill or g.fill_grad else ' fill="none"'
         return (
             "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
             '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst>'
@@ -3009,6 +4603,8 @@ class SlideWriter:
             attrs += ' u="sng"'
         if run.strike:
             attrs += ' strike="sngStrike"'
+        if run.spacing:
+            attrs += f' spc="{pt100(run.spacing)}"'
         attrs += ' dirty="0"'
         color = run.color or p.color  # <span class="red"> などの色
         inner = f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
@@ -3017,6 +4613,9 @@ class SlideWriter:
             fonts = (MONO_FONT, EA_FONT, MONO_FONT)
         else:
             fonts = (LATIN_FONT, EA_FONT, LATIN_FONT)
+        if run.font or run.ea_font:
+            latin = run.font or fonts[0]
+            fonts = (latin, run.ea_font or fonts[1], latin)
         inner += (
             f'<a:latin typeface="{fonts[0]}"/><a:ea typeface="{fonts[1]}"/>'
             f'<a:cs typeface="{fonts[2]}"/>'

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 重なった層: 斜めの変形 (skewX / matrix) の四角、scale、層の横の文字 -->
+  <g transform="translate(60,0)">
+    <rect x="0" y="300" width="260" height="90" fill="#86a3cc" transform="skewX(-30) translate(170,0)"/>
+    <rect x="0" y="200" width="260" height="90" fill="#4f7fc0" transform="matrix(1 0 -0.577 1 170 0)"/>
+    <rect x="0" y="100" width="260" height="90" fill="#1f4e8c" transform="skewX(-30) translate(170,0)"/>
+  </g>
+  <g font-size="22" fill="#222222">
+    <text x="420" y="152">アプリ</text>
+    <text x="420" y="252">サービス</text>
+    <text x="420" y="352">インフラ</text>
+  </g>
+  <g transform="scale(2)">
+    <text x="10" y="230" font-size="12" fill="#666666">3 層の構成</text>
+  </g>
+</svg>

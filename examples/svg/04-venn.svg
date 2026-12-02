@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- ベン図: 半透明の円 (fill-opacity / rgba)、重なりの文字、名前の付いた色 -->
+  <circle cx="200" cy="190" r="140" fill="steelblue" fill-opacity="0.35" stroke="steelblue" stroke-width="2"/>
+  <circle cx="360" cy="190" r="140" fill="rgba(211, 47, 47, 0.3)" stroke="#d32f2f" stroke-width="2"/>
+  <circle cx="280" cy="320" r="140" fill="hsl(140, 45%, 45%)" opacity="0.35"/>
+  <g font-size="24" text-anchor="middle" fill="#222222">
+    <text x="150" y="160">技術</text>
+    <text x="410" y="160">業務</text>
+    <text x="280" y="420">デザイン</text>
+    <text x="280" y="250" font-weight="bold" fill="#1f4e8c">価値</text>
+  </g>
+  <text x="280" y="470" font-size="18" fill="gray" text-anchor="middle">3 つが重なる所をねらう</text>
+</svg>

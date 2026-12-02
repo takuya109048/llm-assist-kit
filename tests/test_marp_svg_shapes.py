@@ -76,8 +76,11 @@ def test_box_with_two_lines_of_text_becomes_one_shape():
     assert ep.plain_text(first.runs) == "社員" and first.runs[0].bold
     assert (first.size, first.color, first.align) == (26, "222222", "ctr")
     assert ep.plain_text(second.runs) == "質問を入力" and second.color == "666666"
-    # 1 行目の上端は、ベースライン (y=172) から文字の上までの距離だけ上
-    assert box.inset_t == pytest.approx(172 - ep.SVG_TEXT_BASELINE * 26 - 110)
+    # 1 行目の上端は、ベースライン (y=172) から文字の上までの距離だけ上。PowerPoint は
+    # 角の丸い四角の内側 (丸み × (1 - √½)) に文字の枠を取るので、その分を引く
+    assert box.inset_t == pytest.approx(
+        172 - ep.SVG_TEXT_BASELINE * 26 - 110 - 10 * (1 - 0.5**0.5)
+    )
     top2 = 208 - ep.SVG_TEXT_BASELINE * 20
     top1_bottom = 172 - ep.SVG_TEXT_BASELINE * 26 + 26 * ep.SVG_TEXT_LINE
     assert second.space_before == pytest.approx(top2 - top1_bottom)
@@ -207,10 +210,35 @@ def test_scaled_to_the_placed_size():
             'fill="url(#g)"/>',
             "グラデーション",
         ),
-        ('<rect width="9" height="9" transform="rotate(30)"/>', "rotate"),
-        ('<image href="a.png" width="9" height="9"/>', "<image>"),
-        ("<foreignObject/>", "<foreignObject>"),
-        ('<rect width="50%" height="9"/>', "%"),
+        (
+            '<foreignObject width="9" height="9"><input xmlns="http://www.w3.org/1999/xhtml"/>'
+            "</foreignObject>",
+            "foreignObject の <input>",
+        ),
+        ('<text><textPath href="#p">a</textPath></text>', "textPath"),
+        ('<rect width="9" height="9" mask="url(#m)"/>', "mask"),
+        (
+            '<defs><pattern id="p"/></defs><rect width="9" height="9" fill="url(#p)"/>',
+            "模様",
+        ),
+        (
+            '<defs><clipPath id="c"><circle r="3"/></clipPath></defs>'
+            '<rect width="9" height="9" clip-path="url(#c)"/>',
+            "切り抜き",
+        ),
+        (
+            '<defs><filter id="f"><feTurbulence/></filter></defs>'
+            '<rect width="9" height="9" filter="url(#f)"/>',
+            "feTurbulence",
+        ),
+        ('<image href="missing.png" width="9" height="9"/>', "画像がありません"),
+        (
+            '<rect width="9" height="9" transform="skewX(20)"/><image href="'
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
+            '2mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==" width="9" height="9" '
+            'transform="skewX(20)"/>',
+            "斜めにした画像",
+        ),
     ],
 )
 def test_unsupported_svg_is_an_error(body: str, reason: str):
@@ -219,9 +247,7 @@ def test_unsupported_svg_is_an_error(body: str, reason: str):
 
 
 def test_unsupported_svg_stays_an_image_with_a_warning(tmp_path: Path):
-    (tmp_path / "g.svg").write_bytes(
-        svg('<rect width="9" height="9" filter="x"/><image href="a.png"/>')
-    )
+    (tmp_path / "g.svg").write_bytes(svg('<rect width="9" height="9" mask="url(#m)"/>'))
     (tmp_path / "placeholder.svg").write_bytes(svg('<rect width="9" height="9"/>'))
     md = tmp_path / "s.md"
     md.write_text(
@@ -231,8 +257,7 @@ def test_unsupported_svg_stays_an_image_with_a_warning(tmp_path: Path):
     )
     warnings = ep.convert(md, tmp_path / "s.pptx")
     assert warnings == [
-        "SVG の図を PowerPoint の図形にできないので、画像のまま入れました"
-        " (<image>): g.svg"
+        "SVG の図を PowerPoint の図形にできないので、画像のまま入れました (mask): g.svg"
     ]
     with zipfile.ZipFile(tmp_path / "s.pptx") as zf:
         names = zf.namelist()
@@ -276,7 +301,9 @@ def test_example_figure_in_pptx_is_editable(tmp_path: Path):
         sp for sp in group.iter(f"{p}sp") if sp.find(f".//{a}custGeom") is not None
     ]
     assert len(freeform) == 1
-    assert [e.get("val") for e in freeform[0].iter(f"{a}prstDash")] == ["dash"]
+    # 点線は SVG と同じ線と間の長さ (10 8 を線の太さ 3 で割った割合)
+    [dash] = freeform[0].iter(f"{a}ds")
+    assert (dash.get("d"), dash.get("sp")) == ("333333", "266667")
     assert freeform[0].find(f".//{a}tailEnd") is not None
     assert "svgBlip" not in xml
     # 図形の ID は重ならない

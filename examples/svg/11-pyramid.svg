@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- ピラミッド: 台形 (polygon) の中の文字、縦のグラデーション、白い文字 -->
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f4e8c"/><stop offset="1" stop-color="#163a6a"/>
+    </linearGradient>
+    <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f7fc0"/><stop offset="1" stop-color="#3a6aa8"/>
+    </linearGradient>
+    <linearGradient id="g3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9db6da"/><stop offset="1" stop-color="#86a3cc"/>
+    </linearGradient>
+  </defs>
+  <polygon points="280,20 370,150 190,150" fill="url(#g1)"/>
+  <polygon points="185,158 375,158 460,290 100,290" fill="url(#g2)"/>
+  <polygon points="95,298 465,298 550,440 10,440" fill="url(#g3)"/>
+  <g text-anchor="middle" font-weight="700">
+    <text x="280" y="125" font-size="24" fill="#ffffff">理念</text>
+    <text x="280" y="240" font-size="26" fill="#ffffff">戦略</text>
+    <text x="280" y="380" font-size="28" fill="#1f2328">日々の業務</text>
+  </g>
+</svg>

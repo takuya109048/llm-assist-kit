@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
-  <!-- SVG で作る図 (フロー図) の見本。SKILL.md の「図を SVG で作る」の決まりに沿って書いている -->
+  <!-- SVG の図の書き方の参考 (矢じり・箱の中の文字・箱につながる矢印)。形や配置はまねなくてよい。図の形は内容に合わせて選ぶ (SKILL.md の「図を SVG で作る」) -->
   <!-- 矢じり (線の marker-end で使う)。PowerPoint では線の矢印になる -->
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">

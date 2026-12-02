@@ -1,0 +1,44 @@
+<!-- Figma の書き出しの癖: clip-path で全体を囲む、filter の feFlood/feColorMatrix (hardAlpha)/feOffset/feGaussianBlur/feBlend、fill-rule、文字はパス -->
+<svg width="560" height="320" viewBox="0 0 560 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1_2)">
+<rect width="560" height="320" fill="white"/>
+<g filter="url(#filter0_d_1_2)">
+<rect x="40" y="40" width="200" height="120" rx="12" fill="#F3F5F8"/>
+<rect x="40.5" y="40.5" width="199" height="119" rx="11.5" stroke="#B3B3B3"/>
+</g>
+<g filter="url(#filter1_d_1_2)">
+<rect x="320" y="40" width="200" height="120" rx="12" fill="#1F4E8C"/>
+</g>
+<path d="M240 100H312" stroke="#666666" stroke-width="3"/>
+<path d="M320 100L308 93.0718V106.928L320 100Z" fill="#666666"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M140 200C162.091 200 180 217.909 180 240C180 262.091 162.091 280 140 280C117.909 280 100 262.091 100 240C100 217.909 117.909 200 140 200ZM140 220C128.954 220 120 228.954 120 240C120 251.046 128.954 260 140 260C151.046 260 160 251.046 160 240C160 228.954 151.046 220 140 220Z" fill="#4F7FC0"/>
+<path d="M300 220L360 220M330 205L330 275M300 260H360" stroke="#D32F2F" stroke-width="4" stroke-linecap="round"/>
+<text fill="#222222" xml:space="preserve" style="white-space: pre" font-family="Inter" font-size="20" font-weight="600" letter-spacing="0em"><tspan x="110" y="107.273">Figma</tspan></text>
+<text fill="white" xml:space="preserve" style="white-space: pre" font-family="Inter" font-size="20" letter-spacing="0.02em"><tspan x="383" y="107.273">Export</tspan></text>
+</g>
+<defs>
+<filter id="filter0_d_1_2" x="32" y="36" width="216" height="136" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="4"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_2"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_1_2" result="shape"/>
+</filter>
+<filter id="filter1_d_1_2" x="312" y="36" width="216" height="136" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="2" dy="6"/>
+<feGaussianBlur stdDeviation="6"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.121569 0 0 0 0 0.305882 0 0 0 0 0.54902 0 0 0 0.4 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_2"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_1_2" result="shape"/>
+</filter>
+<clipPath id="clip0_1_2">
+<rect width="560" height="320" fill="white"/>
+</clipPath>
+</defs>
+</svg>
