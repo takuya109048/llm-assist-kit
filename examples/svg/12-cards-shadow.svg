@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 影付きのカード: filter (feDropShadow と feGaussianBlur+feOffset)、線で描いたアイコン (丸い端・角) -->
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.2"/>
+    </filter>
+    <filter id="shadow2">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+      <feOffset dx="3" dy="3" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.3"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="40" y="60" width="300" height="320" rx="16" fill="#ffffff"/>
+    <rect x="400" y="60" width="300" height="320" rx="16" fill="#ffffff"/>
+  </g>
+  <rect x="760" y="60" width="300" height="320" rx="16" fill="#ffffff" filter="url(#shadow2)"/>
+  <!-- アイコン: 虫めがね、歯車 (円と線)、チェック -->
+  <g fill="none" stroke="#1f4e8c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="180" cy="150" r="40"/>
+    <line x1="210" y1="180" x2="245" y2="215"/>
+    <circle cx="550" cy="160" r="30"/>
+    <path d="M550,100 V115 M550,205 V220 M490,160 H505 M595,160 H610"/>
+    <polyline points="865,165 900,200 960,125"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="190" y="290" font-size="28" font-weight="700" fill="#222222">調べる</text>
+    <text x="190" y="330" font-size="20" fill="#666666">社内の文書を検索</text>
+    <text x="550" y="290" font-size="28" font-weight="700" fill="#222222">整える</text>
+    <text x="550" y="330" font-size="20" fill="#666666">設定を自動で調整</text>
+    <text x="910" y="290" font-size="28" font-weight="700" fill="#222222">確かめる</text>
+    <text x="910" y="330" font-size="20" fill="#666666">結果を人が確認</text>
+  </g>
+</svg>

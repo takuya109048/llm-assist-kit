@@ -253,19 +253,33 @@ footer: "![logo](assets/logo.png)"
 
 #### PowerPoint で編集できる図にする書き方
 
-`slidepptx` は、SVG の図を画像ではなく **PowerPoint の図形 (箱・矢印・テキスト) のグループ** に置き換えます。
-置き換えられるように、図は次の書き方だけで作ります (外れたものが 1 つでもあると、図全体が画像のまま入ります)。
+`slidepptx` は、SVG の図を画像ではなく **PowerPoint の図形 (箱・矢印・テキスト・画像) のグループ** に置き換えます。
+次の書き方なら、見た目を保ったまま置き換えられます。
 
-- 使う要素は `rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・`path`・`text` (と、文字の一部の色・太さを変える
-  `<tspan>`)・`g`・矢じりの `<defs><marker>` だけにします。
-  `<style>`・`class`・`<image>`・`<foreignObject>`・`<use>`・`filter`・グラデーション・回転 (`rotate`)・外部のフォントは使いません。
-  `g` の `transform` は `translate(...)` だけにします。
-- **箱の文字は、箱の中に置きます**。`text-anchor="middle"` と、`x` に箱の横の真ん中を書きます。箱の中にある `<text>` は、
-  PowerPoint では箱そのものの文字になります (箱を動かすと文字もいっしょに動き、箱をクリックして文字を書き換えられます)。
-  1 つの箱に 2 行書くときは、`x` が同じ `<text>` を 2 つ書きます。
+- 要素: `rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・`path` (円弧の `A` も)・`text` と `<tspan>`・
+  `image` (PNG / JPEG / GIF。`data:` か、SVG からの相対パス)・`g`・`a`・入れ子の `svg`・`use` (と `<symbol>`)。
+- 変形: `transform` はすべて使えます (`translate`・`scale`・`rotate`・`skewX` / `skewY`・`matrix`)。
+  回した四角・円・文字は、PowerPoint でも回した図形になります。斜めにした図形は自由な形になります。
+- 見た目: `<style>` の簡単な指定 (タグ・`.class`・`#id`・子孫 `g .box`・子 `>`)、色の名前・`#rgb`・`rgba()`・`hsl()`、
+  `opacity` / `fill-opacity`、線形・放射のグラデーション (`linearGradient` / `radialGradient`)、
+  影 (`filter` の `feDropShadow`、または `feGaussianBlur` + `feOffset`)、
+  線の端・角 (`stroke-linecap` / `stroke-linejoin`)、点線 (`stroke-dasharray`。線と間の長さもそのまま)。
+- 文字: `font-weight`・`font-style`・`text-decoration` (下線・取り消し線)・`letter-spacing`・
+  `writing-mode="tb"` (縦書き)・`font-family` が等幅 (`Consolas, monospace`) または明朝 (`serif`)。
+- 使えないもの (1 つでもあると、図全体が画像のまま入ります): `<foreignObject>`・`<textPath>`・`mask`・
+  模様の塗り (`pattern`)・影以外の `filter` (ぼかしだけ・色の変換など)・図の一部を切り抜く `clip-path`・
+  `marker-mid` の丸以外の形・Web 上の画像。
+
+そのうえで、次のように書くと PowerPoint で編集しやすくなります。
+
+- **箱の文字は、箱の中に置きます**。`text-anchor="middle"` と、`x` に箱の横の真ん中を書きます。箱 (四角・円・
+  閉じた `polygon` / `path`) の中にある `<text>` は、PowerPoint では箱そのものの文字になります
+  (箱を動かすと文字もいっしょに動き、箱をクリックして文字を書き換えられます)。
+  1 つの箱に 2 行書くときは、`x` が同じ `<text>` を 2 つ書きます。回した箱の文字は、箱と同じ角度で回します。
 - **矢印は、線 (`line`・`polyline`・`path`) に `marker-end="url(#arrow)"` を付けて描きます** (両向きは `marker-start` も付ける)。
   矢じりの三角形を別の `<polygon>` で描かないでください。矢じりは SVG の先頭に 1 回だけ定義します。
   矢じりの色 (`fill`) は線の色と同じにします (線の色ごとに `id` を変えて定義します)。
+  `marker` の中の形が、開いた「く」の字 (`fill="none"` の `polyline`) なら開いた矢じり、円なら丸、ひし形ならひし形になります。
 
   ```svg
   <defs>
@@ -275,12 +289,14 @@ footer: "![logo](assets/logo.png)"
   </defs>
   ```
 - 箱と箱をつなぐまっすぐな矢印は、`<line>` で **箱の辺の真ん中から、次の箱の辺の真ん中まで** 引きます
-  (例: 左の箱の右辺の真ん中 → 右の箱の左辺の真ん中)。PowerPoint では箱につながった矢印 (コネクタ) になり、
-  箱を動かすと矢印がついてきます。折れ線は `polyline` で描きます (PowerPoint ではフリーフォームの線になります)。
+  (例: 左の箱の右辺の真ん中 → 右の箱の左辺の真ん中。円は上下左右と斜め 45 度の縁)。PowerPoint では箱につながった
+  矢印 (コネクタ) になり、箱を動かすと矢印がついてきます。折れ線は `polyline` で描きます (PowerPoint ではフリーフォームの線になります)。
+- 同じ形をくり返すときは、`<defs>` に 1 つ書いて `<use href="#id" x=".." y=".."/>` で置けます
+  (PowerPoint では、それぞれ別の図形になります)。
 - SVG は自動で折り返さないので、文字は短くし、箱の幅を「文字数 × 文字の大きさ + 40」以上にします。
   文字を箱の真ん中に置くときは `text-anchor="middle"` を使い、縦の位置は `y` で決めます (`dominant-baseline` は使いません)。
 - 見本: `${SKILL_DIR}/assets/example-flow.svg` (見本のスライド `example.md` の「システム構成」で使っています)。
-- PowerPoint (`slidepptx`) では、図は箱・矢印・テキストの図形のグループとして入り、そのまま編集できると伝えてください
+- PowerPoint (`slidepptx`) では、図は図形のグループとして入り、そのまま編集できると伝えてください
   (グループを選んで中の図形をクリックすると、1 つずつ選べます)。文字の位置は PDF と少し違うことがあります。
 
 ### 書き出し
@@ -302,7 +318,7 @@ slidepptx "<スライドのパス>"
   位置はテーマと同じになります (Python だけで作るので、Marp CLI・ブラウザ・ほかのソフトは不要)。
   この書き方 (上の決まり) から外れた Markdown や HTML は再現されません。文字の折り返し位置が PDF と
   1 文字ほど違うことがあると伝えてください。SVG の図は PowerPoint の図形になります (上の「PowerPoint で編集できる図にする
-  書き方」から外れた図と仮の画像は SVG の画像のまま入るので、そのときは PowerPoint 2016 以降で開くよう伝えてください)。
+  書き方」の使えないものを含む図と仮の画像は SVG の画像のまま入るので、そのときは PowerPoint 2016 以降で開くよう伝えてください)。
 - 書き出しのときも `slideinit` と同じ準備 (足りない画像・テーマ・VS Code の設定) をします。
   既にある画像は上書きされないので、同じ名前の画像を置けば差し替えられます。
 - VS Code のプレビューで `theme: kit-slides` が「not recognized」と警告されるときは、`slideinit` を実行し、

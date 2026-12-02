@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480">
+  <!-- 棒グラフ: <style> の class とタグの指定、値の文字、目盛り線、凡例 -->
+  <style>
+    .axis { stroke: #222222; stroke-width: 2; }
+    .grid line { stroke: #e0e0e0; stroke-width: 1; }
+    .bar { fill: #b3b3b3; }
+    .bar.hi { fill: #1f4e8c; }
+    text { font-family: "Segoe UI", Meiryo, sans-serif; font-size: 18px; fill: #666666; }
+    .value { font-size: 20px; fill: #222222; text-anchor: middle; font-weight: 700; }
+    #title { font-size: 24px; fill: #222222; }
+  </style>
+  <text id="title" x="20" y="34">月別の問い合わせ件数</text>
+  <g class="grid">
+    <line x1="70" y1="120" x2="540" y2="120"/>
+    <line x1="70" y1="220" x2="540" y2="220"/>
+    <line x1="70" y1="320" x2="540" y2="320"/>
+  </g>
+  <g text-anchor="end">
+    <text x="60" y="126">300</text><text x="60" y="226">200</text>
+    <text x="60" y="326">100</text><text x="60" y="426">0</text>
+  </g>
+  <rect class="bar" x="100" y="300" width="60" height="120"/>
+  <rect class="bar" x="190" y="250" width="60" height="170"/>
+  <rect class="bar" x="280" y="210" width="60" height="210"/>
+  <rect class="bar hi" x="370" y="110" width="60" height="310"/>
+  <rect class="bar" x="460" y="180" width="60" height="240"/>
+  <text class="value" x="130" y="290">120</text>
+  <text class="value" x="220" y="240">170</text>
+  <text class="value" x="310" y="200">210</text>
+  <text class="value" x="400" y="100" style="fill:#1f4e8c">310</text>
+  <text class="value" x="490" y="170">240</text>
+  <line class="axis" x1="70" y1="420" x2="540" y2="420"/>
+  <line class="axis" x1="70" y1="60" x2="70" y2="420"/>
+  <g text-anchor="middle">
+    <text x="130" y="448">4月</text><text x="220" y="448">5月</text><text x="310" y="448">6月</text>
+    <text x="400" y="448">7月</text><text x="490" y="448">8月</text>
+  </g>
+</svg>

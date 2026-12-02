@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- ガントチャート: 線形グラデーションの棒、目盛りの細い線、% の位置、点線の「今日」 -->
+  <defs>
+    <linearGradient id="done" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1f4e8c"/>
+      <stop offset="1" stop-color="#4f7fc0"/>
+    </linearGradient>
+    <linearGradient id="todo" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e8eef6"/>
+      <stop offset="100%" stop-color="#c5d3e8"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#e0e0e0" stroke-width="1">
+    <line x1="220" y1="40" x2="220" y2="400"/><line x1="440" y1="40" x2="440" y2="400"/>
+    <line x1="660" y1="40" x2="660" y2="400"/><line x1="880" y1="40" x2="880" y2="400"/>
+  </g>
+  <g font-size="20" fill="#666666" text-anchor="middle">
+    <text x="330" y="30">1月</text><text x="550" y="30">2月</text><text x="770" y="30">3月</text><text x="990" y="30">4月</text>
+  </g>
+  <g font-size="22" fill="#222222">
+    <text x="20" y="98">要件定義</text><text x="20" y="178">設計</text>
+    <text x="20" y="258">開発</text><text x="20" y="338">テスト</text>
+  </g>
+  <rect x="230" y="70" width="260" height="40" rx="6" fill="url(#done)"/>
+  <rect x="420" y="150" width="300" height="40" rx="6" fill="url(#done)"/>
+  <rect x="600" y="230" width="360" height="40" rx="6" fill="url(#todo)" stroke="#1f4e8c" stroke-width="2"/>
+  <rect x="860" y="310" width="220" height="40" rx="6" fill="url(#todo)" stroke="#1f4e8c" stroke-width="2"/>
+  <line x1="62%" y1="50" x2="62%" y2="410" stroke="#d32f2f" stroke-width="3" stroke-dasharray="10 6"/>
+  <text x="62%" y="432" font-size="18" fill="#d32f2f" text-anchor="middle">今日</text>
+</svg>

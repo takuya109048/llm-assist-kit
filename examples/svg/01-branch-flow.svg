@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 分岐のある流れ図: ひし形 (polygon) の中の文字、折れ線の矢印、線の横のラベル -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <rect x="20" y="170" width="180" height="100" rx="50" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+  <text x="110" y="229" font-size="24" fill="#222222" text-anchor="middle">申請</text>
+
+  <polygon points="400,120 520,220 400,320 280,220" fill="#e8eef6" stroke="#1f4e8c" stroke-width="3"/>
+  <text x="400" y="228" font-size="24" font-weight="700" fill="#1f4e8c" text-anchor="middle">金額 ≥ 10万?</text>
+
+  <rect x="680" y="40" width="220" height="100" rx="10" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+  <text x="790" y="99" font-size="24" fill="#222222" text-anchor="middle">部長が承認</text>
+  <rect x="680" y="300" width="220" height="100" rx="10" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+  <text x="790" y="359" font-size="24" fill="#222222" text-anchor="middle">課長が承認</text>
+
+  <circle cx="1030" cy="220" r="50" fill="#ffffff" stroke="#666666" stroke-width="3"/>
+  <circle cx="1030" cy="220" r="36" fill="#666666"/>
+
+  <line x1="200" y1="220" x2="280" y2="220" stroke="#666666" stroke-width="3" marker-end="url(#arrow)"/>
+  <polyline points="400,120 400,90 680,90" fill="none" stroke="#666666" stroke-width="3" marker-end="url(#arrow)"/>
+  <polyline points="400,320 400,350 680,350" fill="none" stroke="#666666" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="540" y="78" font-size="20" fill="#d32f2f" text-anchor="middle">はい</text>
+  <text x="540" y="338" font-size="20" fill="#666666" text-anchor="middle">いいえ</text>
+  <path d="M900,90 H1030 V170" fill="none" stroke="#666666" stroke-width="3" marker-end="url(#arrow)"/>
+  <path d="M900,350 H1030 V270" fill="none" stroke="#666666" stroke-width="3" marker-end="url(#arrow)"/>
+</svg>

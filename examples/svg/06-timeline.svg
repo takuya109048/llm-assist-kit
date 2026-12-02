@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- タイムライン: 太い軸、丸の目印、斜めの文字 (rotate)、tspan の dy で 2 行、丸い線の端 -->
+  <line x1="60" y1="220" x2="1040" y2="220" stroke="#b3b3b3" stroke-width="10" stroke-linecap="round"/>
+  <line x1="60" y1="220" x2="620" y2="220" stroke="#1f4e8c" stroke-width="10" stroke-linecap="round"/>
+  <g stroke="#ffffff" stroke-width="4">
+    <circle cx="120" cy="220" r="16" fill="#1f4e8c"/>
+    <circle cx="340" cy="220" r="16" fill="#1f4e8c"/>
+    <circle cx="560" cy="220" r="16" fill="#1f4e8c"/>
+    <circle cx="780" cy="220" r="16" fill="#b3b3b3"/>
+    <circle cx="1000" cy="220" r="16" fill="#b3b3b3"/>
+  </g>
+  <g font-size="22" fill="#222222" text-anchor="middle">
+    <text x="120" y="160"><tspan font-weight="bold">4月</tspan><tspan x="120" dy="1.2em" fill="#666666" font-size="18">企画</tspan></text>
+    <text x="340" y="160"><tspan font-weight="bold">6月</tspan><tspan x="340" dy="1.2em" fill="#666666" font-size="18">試作</tspan></text>
+    <text x="560" y="160"><tspan font-weight="bold">9月</tspan><tspan x="560" dy="1.2em" fill="#666666" font-size="18">試験運用</tspan></text>
+    <text x="780" y="160"><tspan font-weight="bold">12月</tspan><tspan x="780" dy="1.2em" fill="#666666" font-size="18">本番</tspan></text>
+    <text x="1000" y="160"><tspan font-weight="bold">3月</tspan><tspan x="1000" dy="1.2em" fill="#666666" font-size="18">全社展開</tspan></text>
+  </g>
+  <g font-size="18" fill="#666666">
+    <text transform="translate(120,270) rotate(30)">要件の整理</text>
+    <text transform="translate(340,270) rotate(30)">画面の試作</text>
+    <text transform="translate(560,270) rotate(30)">2 部署で試す</text>
+    <text transform="translate(780,270) rotate(30)">全部署へ案内</text>
+  </g>
+  <text x="620" y="400" font-size="20" fill="#d32f2f" text-anchor="middle" text-decoration="underline">今ここ</text>
+  <line x1="620" y1="240" x2="620" y2="378" stroke="#d32f2f" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"/>
+</svg>

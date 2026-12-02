@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 円グラフ: 扇形 (path の A)、白い区切り線、ドーナツの穴、凡例の四角、放射グラデーション -->
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e8eef6"/>
+    </radialGradient>
+  </defs>
+  <g stroke="#ffffff" stroke-width="3">
+    <path d="M200,240 L200,80 A160,160 0 0 1 352.2,289.4 Z" fill="#1f4e8c"/>
+    <path d="M200,240 L352.2,289.4 A160,160 0 0 1 106,369.4 Z" fill="#4f7fc0"/>
+    <path d="M200,240 L106,369.4 A160,160 0 0 1 47.8,190.6 Z" fill="#86a3cc"/>
+    <path d="M200,240 L47.8,190.6 A160,160 0 0 1 200,80 Z" fill="#c5d3e8"/>
+  </g>
+  <circle cx="200" cy="240" r="80" fill="url(#glow)"/>
+  <text x="200" y="250" font-size="26" font-weight="700" fill="#1f4e8c" text-anchor="middle">100%</text>
+  <g font-size="20" fill="#222222">
+    <rect x="400" y="150" width="24" height="24" fill="#1f4e8c"/><text x="434" y="170">製造 40%</text>
+    <rect x="400" y="200" width="24" height="24" fill="#4f7fc0"/><text x="434" y="220">小売 25%</text>
+    <rect x="400" y="250" width="24" height="24" fill="#86a3cc"/><text x="434" y="270">金融 20%</text>
+    <rect x="400" y="300" width="24" height="24" fill="#c5d3e8"/><text x="434" y="320">その他 15%</text>
+  </g>
+</svg>

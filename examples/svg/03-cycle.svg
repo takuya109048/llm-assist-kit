@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="480" viewBox="0 0 560 480" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 循環図: 円の中の文字、円弧の矢印 (path の A と marker)、真ん中の文字 -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f4e8c"/>
+    </marker>
+  </defs>
+  <text x="280" y="232" font-size="28" font-weight="700" fill="#1f4e8c" text-anchor="middle">PDCA</text>
+  <text x="280" y="266" font-size="18" fill="#666666" text-anchor="middle">くり返して良くする</text>
+  <g font-size="26" font-weight="700" text-anchor="middle">
+    <circle cx="280" cy="80" r="60" fill="#e8eef6" stroke="#1f4e8c" stroke-width="3"/>
+    <text x="280" y="89" fill="#1f4e8c">計画</text>
+    <circle cx="460" cy="240" r="60" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="460" y="249" fill="#222222">実行</text>
+    <circle cx="280" cy="400" r="60" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="280" y="409" fill="#222222">評価</text>
+    <circle cx="100" cy="240" r="60" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+    <text x="100" y="249" fill="#222222">改善</text>
+  </g>
+  <g fill="none" stroke="#1f4e8c" stroke-width="4" marker-end="url(#arrow)">
+    <path d="M345,95 A190,190 0 0 1 445,175"/>
+    <path d="M445,305 A190,190 0 0 1 345,385"/>
+    <path d="M215,385 A190,190 0 0 1 115,305"/>
+    <path d="M115,175 A190,190 0 0 1 215,95"/>
+  </g>
+</svg>

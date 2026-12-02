@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" font-family="Segoe UI, Meiryo, sans-serif">
+  <!-- 放射状の図: rotate(角度 cx cy) で周りに並べた線と箱 (箱の文字は回さない) -->
+  <g stroke="#b3b3b3" stroke-width="3">
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(0 550 220)"/>
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(60 550 220)"/>
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(120 550 220)"/>
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(180 550 220)"/>
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(240 550 220)"/>
+    <line x1="550" y1="220" x2="550" y2="78" transform="rotate(300 550 220)"/>
+  </g>
+  <circle cx="550" cy="220" r="80" fill="#1f4e8c"/>
+  <text x="550" y="229" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle">データ基盤</text>
+  <!-- 周りの箱: 外の rotate で真ん中の周りに回し、内の rotate で向きを戻す (箱は傾かない) -->
+  <g font-size="22" text-anchor="middle" fill="#222222">
+    <g transform="rotate(0 550 220)"><g transform="rotate(0 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">営業</text>
+    </g></g>
+    <g transform="rotate(60 550 220)"><g transform="rotate(-60 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">経理</text>
+    </g></g>
+    <g transform="rotate(120 550 220)"><g transform="rotate(-120 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">人事</text>
+    </g></g>
+    <g transform="rotate(180 550 220)"><g transform="rotate(-180 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">開発</text>
+    </g></g>
+    <g transform="rotate(240 550 220)"><g transform="rotate(-240 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">サポート</text>
+    </g></g>
+    <g transform="rotate(300 550 220)"><g transform="rotate(-300 550 50)">
+      <rect x="480" y="22" width="140" height="56" rx="28" fill="#f3f5f8" stroke="#b3b3b3" stroke-width="2"/>
+      <text x="550" y="58">企画</text>
+    </g></g>
+  </g>
+  <!-- 斜めに置いたバッジ (回した箱と、同じ角度で回した文字) -->
+  <g transform="rotate(-12 900 90)">
+    <rect x="820" y="60" width="160" height="60" rx="6" fill="#d32f2f"/>
+    <text x="900" y="100" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">NEW!</text>
+  </g>
+</svg>

@@ -44,6 +44,16 @@ Windows では実際のクリップボードへ書き込み、読み戻して日
 - 編集できる PPTX の各段落・表・画像の位置と、入りきらない本文を小さくしたときの位置は、
   Chromium で描いた Marp の HTML と一致することをテストで確かめています
 
+## SVG の図の見本と見比べ
+
+- `examples/svg/` に、いろいろな書き方の SVG の図 (分岐の流れ図・構成図・循環図・ベン図・放射図・
+  タイムライン・ガントチャート・マトリクス・組織図・棒グラフ・ピラミッド・影付きのカード・斜めの層・
+  矢羽根・円グラフ・シーケンス図) を置いています。どれも `editable_pptx.py` で画像ではなく図形に
+  なることを `tests/test_marp_svg_features.py` で確かめています
+- 変換を変えたら `python tools/svg_pptx_preview.py` (ファイルを指定することもできる) で、ブラウザ (Chromium) で
+  描いた SVG と、PPTX を LibreOffice で描いたものを並べた画像を `.build/svg/` に作り、目で見比べます。
+  ぼかした 2 つの画像の違いも数で出します (LibreOffice・pdftoppm・ImageMagick・Node.js の Playwright が必要)
+
 ## リリース
 
 1. `pyproject.toml` の `version` を上げ、[CHANGELOG.md](CHANGELOG.md) のいちばん上にその版の節
