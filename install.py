@@ -48,7 +48,7 @@ FUNCTIONS = [
     PSFunction(
         "addcommit",
         "commands/addcommit.py",
-        "git add -A と git commit -m をまとめて行う (addcommit メッセージ)",
+        "git add -A と git commit -m をまとめて行う (addcommit [メッセージ])",
     ),
     PSFunction(
         "reset",

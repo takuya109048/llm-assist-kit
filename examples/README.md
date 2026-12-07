@@ -25,6 +25,7 @@ python C:\tools\llm-assist-kit\ctx.py          # (関数を登録していれば
 ```text
 PS> ctx --list
        9 tok  .gitignore
+     270 tok  AGENTS.md
       23 tok  config/stage/prod.local.toml
       19 tok  docs/draft10.md
       22 tok  docs/TODO.md
@@ -43,7 +44,7 @@ PS> ctx --list
        skill  apply-patch  (C:/tools/llm-assist-kit/skills/apply-patch/SKILL.md)
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
 
-16 ファイル / スキル 2 / 推定 12,253 トークン
+17 ファイル / スキル 2 / 推定 12,523 トークン
 ```
 
 ## `.ctxignore` の全パターン
@@ -70,7 +71,6 @@ PS> ctx --list
 
 | ファイル | 理由 |
 | --- | --- |
-| `AGENTS.md` | 冒頭プロンプトとして先頭に入る |
 | `.ctxignore` | 設定ファイル |
 | `.env.example` | 既定の秘密情報パターン `.env.*` |
 | `assets/logo.png` | 既定の画像パターン `*.png` |

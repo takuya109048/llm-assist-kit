@@ -64,7 +64,7 @@ python install.py
 | 関数 | 内容 |
 | --- | --- |
 | `ctx` | プロジェクトのコンテキストをクリップボードへ。`ctx run -- <コマンド>` で実行結果をコピー |
-| `addcommit` | `git add -A` と `git commit -m` をまとめて行う。`addcommit メッセージ` (空白で区切った語はつなげて 1 つのメッセージにする) |
+| `addcommit` | `git add -A` と `git commit -m` をまとめて行う。`addcommit メッセージ` (空白で区切った語はつなげて 1 つのメッセージにする)。メッセージを省くと、変更したファイル名から「更新: a.py, b.py」のように作る |
 | `reset` | `git reset --hard HEAD` と `git clean -fd` をまとめて行い、最後のコミットの状態に戻す。消える内容を表示して確認してから実行 (`reset -y` で確認なし)。`.gitignore` で無視しているファイルは残る |
 | `init` | 新しいプロジェクトのフォルダで実行すると、`AGENTS.md` (冒頭プロンプトのひな形)・`.ctxignore`・`.gitignore` を作り、`git init` する。すでにあるファイルは上書きしない。`init <フォルダ>` でフォルダを指定 (無ければ作る)、`init --no-git` で git init を省く。Box・OneDrive などで git が「dubious ownership」と言うフォルダは、git の `safe.directory` に登録して使えるようにする |
 | `slideinit` | スライドのフォルダ (既定 `slides/`、`slideinit <フォルダ>` で指定) に、既定の画像 (表紙の背景 `assets/background.png`・ロゴ `assets/logo.png`)・テーマ (`assets/kit-slides.css`)・VS Code のプレビュー用の設定 (`.vscode/settings.json`) をそろえる。何度実行しても同じで、既にある画像は上書きしない。marp-slides スキルは、スライドを新しく作るパッチの前にこれを入れる |
@@ -110,7 +110,7 @@ ctx C:\work\other     # 別のフォルダを対象にする
 | `--max-size` | 既定 200KB 超のファイルはスキップ |
 | バイナリ判定 | NUL バイトを含む / UTF-8・CP932 として読めないファイルはスキップ |
 
-`ctx.py` 自身と冒頭プロンプトファイル、`.ctxignore` は本文に含まれません。
+`ctx.py` 自身と `.ctxignore`、`-p` で指定したプロンプトのファイルは本文に含まれません。
 
 ### 冒頭プロンプト
 
@@ -123,6 +123,8 @@ ctx C:\work\other     # 別のフォルダを対象にする
 同じ指摘を 2 回したら、そのルールを足していくのがコツです。
 
 冒頭プロンプトの `<!-- ... -->` (HTML コメント) は、コピーするときに取り除かれます (コードブロックの中は残ります)。
+`AGENTS.md` などの冒頭プロンプトのファイルは、ツリーと本文にもそのまま (コメントも含めて) 入ります。
+LLM に「AGENTS.md を更新して」と頼んだとき、中身を貼り直さなくてもパッチを出せます。
 人向けのメモを書いておけます。
 
 ### スキル
