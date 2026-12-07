@@ -1258,7 +1258,10 @@ def main(argv: list[str] | None = None) -> int:
     runner = display_path(script, root)
     skills_section = build_skills_section(skills, runner) if skills else ""
 
-    skip_paths = [script] + ([prompt_path] if prompt_path else [])
+    # AGENTS.md などの冒頭プロンプトファイルは本文にもそのまま入れる。先頭のプロンプトは
+    # <!-- --> を除いたものなので、LLM がこのファイルを更新するパッチを出せるように。
+    # -p で指定したプロンプトは、プロジェクトのファイルではないので本文に入れない
+    skip_paths = [script] + ([prompt_path] if prompt_path and args.prompt else [])
     skip_paths += [
         root / sk.skill_file for sk in skills
     ]  # プロジェクト内にある場合だけ効く

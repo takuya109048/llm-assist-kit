@@ -367,7 +367,8 @@ def test_binary_and_size_are_reported(project: Project, mode: list[str]):
     assert " tok  big.txt" not in out
 
 
-def test_excludes_self_and_prompt_file(project: Project, mode: list[str]):
+def test_excludes_self_but_keeps_prompt_file(project: Project, mode: list[str]):
+    """AGENTS.md は冒頭プロンプトに使い、LLM が更新できるよう本文にも入れる"""
     shutil.copy(ctx.__file__, project.root / "ctx.py")
     project.write("AGENTS.md", "MY PROMPT")
     project.write("a.py", "x")
@@ -381,7 +382,24 @@ def test_excludes_self_and_prompt_file(project: Project, mode: list[str]):
     assert r.returncode == 0, r.stderr
     assert "a.py" in r.stdout
     assert "ctx.py" not in r.stdout
-    assert "AGENTS.md" not in r.stdout
+    assert " tok  AGENTS.md" in r.stdout
+
+
+def test_prompt_file_body_keeps_comments(project: Project):
+    project.write("AGENTS.md", "規則\n<!-- 人向け -->\n")
+    project.write("a.py", "x")
+    text = project.stdout("--no-git")
+    # 先頭のプロンプトからはコメントを除き、本文にはファイルのまま入る
+    assert text.startswith("規則\n")
+    assert "### AGENTS.md\n\n```markdown\n規則\n<!-- 人向け -->\n```" in text
+
+
+def test_prompt_option_file_is_not_in_body(project: Project):
+    project.write("a.py", "x")
+    project.write("prompts/review.md", "REVIEW PROMPT")
+    rc, out, _ = project.run("--list", "--no-git", "-p", "prompts/review.md")
+    assert rc == 0
+    assert "review.md" not in out
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git が無い")

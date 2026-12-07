@@ -97,5 +97,7 @@ def test_ctx_uses_generated_files(tmp_path: Path):
     out = r.stdout.decode("utf-8")
     assert r.returncode == 0
     assert "## コマンド" in out
-    assert "<!--" not in out  # 書き方メモは LLM に渡さない
+    prompt, body = out.split("# プロジェクト:", 1)
+    assert "<!--" not in prompt  # 冒頭プロンプトには書き方メモを入れない
+    assert "### AGENTS.md" in body  # 更新できるよう本文にはそのまま入る
     assert "a.py" in out and "secret.csv" not in out

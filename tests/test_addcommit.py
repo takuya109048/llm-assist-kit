@@ -71,11 +71,35 @@ def test_words_are_joined_into_one_message(repo: Path):
     assert last_message(repo) == "fix: 日本語の メッセージ"
 
 
-def test_no_message_shows_usage(repo: Path):
+def test_no_message_uses_changed_file_names(repo: Path):
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    (repo / "日本語.txt").write_text("b\n", encoding="utf-8")
+    code, _ = addcommit(repo)
+    assert code == 0
+    assert last_message(repo) == "更新: a.txt, 日本語.txt"
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_no_message_with_many_files(repo: Path):
+    for name in "abcde":
+        (repo / f"{name}.txt").write_text(name, encoding="utf-8")
+    assert addcommit(repo)[0] == 0
+    assert last_message(repo) == "更新: a.txt, b.txt, c.txt ほか 2 件"
+
+
+def test_no_message_and_nothing_to_commit(repo: Path):
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    addcommit(repo)
     code, out = addcommit(repo)
-    assert code == 2
-    assert "使い方: addcommit <コミットメッセージ>" in out
+    assert code != 0
+    assert "nothing to commit" in out
+
+
+def test_help_shows_usage(repo: Path):
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    code, out = addcommit(repo, "--help")
+    assert code == 0
+    assert "使い方: addcommit [コミットメッセージ]" in out
     # 何もしない (ステージもしない)
     assert git(repo, "status", "--porcelain").startswith("??")
 
