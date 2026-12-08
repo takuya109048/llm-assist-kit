@@ -395,6 +395,14 @@ def test_reason_names_the_missing_kind_or_value():
         ("2027 年 3 月までに更新を検討中", {"未確定"}),
         ("回答は 12 月 4 日の見込み", {"見込み"}),
         ("領収書を必ず添付", {"義務"}),
+        ("領収書が無い申請", {"否定・禁止"}),
+        ("受け付けず差し戻し", {"否定・禁止"}),  # 「〜ず」の後に漢字が続く
+        ("3 万円を超えるなら部長の承認", {"条件"}),
+        ("連絡があったら対応する", {"条件"}),
+        ("並びに", set()),
+        ("保全システムに登録しないといけません", {"義務"}),  # 否定ではなく義務
+        ("提出しなくてはなりません", {"義務"}),
+        ("期限までに申請しなければならない", {"義務"}),
     ],
 )
 def test_marker_groups(text: str, groups: set[str]):
@@ -522,6 +530,27 @@ def test_apply_replaces_file_and_reports(
 
 
 @needs_binary
+def test_apply_with_map_uses_the_declarations(
+    project: Path, capsys: pytest.CaptureFixture[str]
+):
+    (project / "docs" / "a.md").write_text(DUP_OLD, encoding="utf-8")
+    patch = add_file_patch("docs/a.md", DUP_NEW) + (
+        "*** Begin Map\n"
+        '{"same": {"7日": "1週間", "無い言葉": "x"},\n'
+        ' "merged": [{"from": "申請が遅れると、その月の給与には反映されません",'
+        ' "to": "当月の給与に反映せず"}]}\n'
+        "*** End Map\n"
+    )
+    (project / "patch.txt").write_text(patch, encoding="utf-8")
+    assert check.main(["-f", "patch.txt"]) == 0
+    out = capsys.readouterr().out
+    assert (project / "docs" / "a.md").read_text(encoding="utf-8") == DUP_NEW
+    assert "- 要確認の文: なし" in out
+    assert "- 申告された言い換え: 2 件\n" in out
+    assert "### 使えなかった申告\n\n- 「無い言葉」が元の文書に無い (same)" in out
+
+
+@needs_binary
 def test_apply_new_file_has_no_report(
     project: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -555,6 +584,245 @@ def test_broken_patch_is_left_to_apply(
     )
     assert check.main(["-f", "patch.txt"]) == 1
     assert "End Patch" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# 言い回しの違い・範囲の向き・別名の組
+# ---------------------------------------------------------------------------
+
+
+def test_katakana_long_vowel_is_the_same_word():
+    old = "週末はサーバーにログインできません。"
+    new = "- 週末のサーバへのログイン: 不可\n"
+    assert check.missing_keys(old, new) == {}
+    assert check.unmatched_sentences(old, new) == []
+
+
+def test_reversed_range_is_flagged():
+    old = "10万円以上の購入は稟議が必要です。"
+    assert check.unmatched_sentences(old, "- 10万円以上の購入: 稟議が必要\n") == []
+    assert check.unmatched_sentences(old, "- 10万円以下の購入: 稟議が必要\n") == [
+        (old, "対応する行の以上・以下の向きが逆")
+    ]
+    # 上限と下限の両方を書いた行は逆ではない
+    both = "- 10万円以上の購入: 稟議が必要。10万円未満は不要\n"
+    assert check.unmatched_sentences(old, both) == []
+
+
+def test_above_as_summary_is_not_a_range():
+    assert check.directions("以上のように、3 台のサーバーがある") == set()
+    assert check.directions("3 万円を超える場合") == {"以上"}
+    assert check.directions("翌月 5 日までに申請") == {"以下"}
+
+
+DEVICES = """\
+塗装ロボット（R-03）は毎週点検する。第2乾燥炉 (D-12) は月1回清掃する。
+点検記録は保全システム(PMS)に登録する。サーバーの版 (v2) と Python (3.11) は組にしない。
+"""
+
+
+def test_auto_pairs_finds_name_and_identifier():
+    assert check.auto_pairs(DEVICES) == [
+        ("塗装ロボット", "R-03"),
+        ("第2乾燥炉", "D-12"),
+        ("保全システム", "PMS"),
+    ]
+
+
+def test_pairs_must_both_remain_together():
+    pairs = check.auto_pairs(DEVICES)
+    table = (
+        "| 装置 | 機番 | 作業 |\n| --- | --- | --- |\n"
+        "| 塗装ロボット | R-03 | 毎週点検 |\n| 第2乾燥炉 | D-12 | 月1回清掃 |\n\n"
+        "- 点検記録: 保全システム (PMS) に登録\n"
+    )
+    assert check.pair_problems(table, pairs) == []
+    heading = (
+        "## 塗装ロボット\n\n- 機番: R-03\n\n## 第2乾燥炉 (D-12)\n\n"
+        "- 点検記録: 保全システム (PMS)\n"
+    )
+    assert check.pair_problems(heading, pairs) == []
+    ids_only = "- R-03: 毎週点検\n- D-12: 月1回清掃\n- PMS に登録\n"
+    assert check.pair_problems(ids_only, pairs) == [
+        ("塗装ロボット", "R-03", "「塗装ロボット」が無い"),
+        ("第2乾燥炉", "D-12", "「第2乾燥炉」が無い"),
+        ("保全システム", "PMS", "「保全システム」が無い"),
+    ]
+    apart = "- 塗装ロボット: 毎週点検\n\n機番の一覧: R-03, D-12 (第2乾燥炉), 保全システム (PMS)\n"
+    assert check.pair_problems(apart, pairs) == [
+        ("塗装ロボット", "R-03", "同じ行 (見出し・親の行を含む) に並んでいない")
+    ]
+
+
+def test_report_shows_broken_pairs():
+    text = check.report("a.md", DEVICES, "- R-03: 毎週点検\n")
+    assert (
+        "- 別名の組 (名前と機番・型番・略称など、両方残すもの): 3 組中 3 組が崩れた"
+        in text
+    )
+    assert "  - 塗装ロボット / R-03 → 「塗装ロボット」が無い" in text
+    good = check.report("a.md", DEVICES, DEVICES)
+    assert "3 組とも残っている" in good
+    assert "別名の組" not in check.report("a.md", ORIGINAL, GOOD)
+
+
+# ---------------------------------------------------------------------------
+# 言い換えの申告 (マップ)
+# ---------------------------------------------------------------------------
+
+DUP_OLD = """\
+# 経費精算
+
+## 概要
+
+翌月5日までに精算を申請してください。申請が遅れると、その月の給与には反映されません。
+
+## 申請のしかた
+
+締め切りは翌月の5日です。ログは7日後に削除します。
+"""
+
+DUP_NEW = """\
+# 経費精算
+
+- 期限: 翌月5日。過ぎた申請は当月の給与に反映せず、翌々月の支給
+- ログ: 1週間後に削除
+"""
+
+
+def declare(**data: object) -> object:
+    import json
+
+    return check.parse_map(json.dumps(data, ensure_ascii=False))
+
+
+def test_without_map_paraphrases_are_flagged():
+    assert check.missing_keys(DUP_OLD, DUP_NEW) == {"numbers": ["7日"]}
+    assert check.unmatched_sentences(DUP_OLD, DUP_NEW) == [
+        ("ログは7日後に削除します。", "対応する行に 7日 が無い")
+    ]
+    # 否定を肯定に言い換えてまとめると、申告が無ければ対応する行が見つからない
+    positive = DUP_NEW.replace("当月の給与に反映せず、", "")
+    assert check.unmatched_sentences(DUP_OLD, positive)[0] == (
+        "申請が遅れると、その月の給与には反映されません。",
+        "対応する行が見つからない",
+    )
+
+
+def test_map_makes_declared_paraphrases_match():
+    declarations = declare(
+        same={"7日": "1週間"},
+        merged=[
+            {
+                "from": "申請が遅れると、その月の給与には反映されません",
+                "to": "過ぎた申請は当月の給与に反映せず",
+            }
+        ],
+    )
+    text = check.report("a.md", DUP_OLD, DUP_NEW, declarations)
+    assert "- 消えた重要語: なし" in text
+    assert "- 要確認の文: なし" in text
+    assert "- 申告された言い換え: 2 件\n" in text
+    assert "  - 言い換え: 「7日」→「1週間」 (数値が変わる)" in text
+    assert "  - まとめた: 「申請が遅れると、その月の給与には反映されません」→" in text
+    assert check.unused_declarations(declarations) == []
+
+
+def test_merged_target_must_keep_the_kind_of_words():
+    new = DUP_NEW.replace("当月の給与に反映せず、", "")
+    declarations = declare(
+        merged=[
+            {
+                "from": "申請が遅れると、その月の給与には反映されません",
+                "to": "翌々月の支給",
+            }
+        ]
+    )
+    assert (
+        "  - 申請が遅れると、その月の給与には反映されません。 → "
+        "まとめた先の行に「否定・禁止」の言葉が無い"
+    ) in check.report("a.md", DUP_OLD, new, declarations)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("受け付けられません", "差し戻し", "「否定・禁止」の言葉が消える"),
+        ("提出する", "提出しない", "「否定・禁止」の言葉が増える"),
+        ("以上", "以下", "以上・以下の向きが変わる"),
+        ("塗装ロボット", "R-03", "別名の組 (塗装ロボット / R-03) の片方を消す"),
+    ],
+)
+def test_map_refuses_paraphrases_that_change_meaning(old: str, new: str, reason: str):
+    doc = f"塗装ロボット (R-03) は{old}。10万円以上。受け付けられません。提出する。\n"
+    declarations = declare(same={old: new})
+    text = check.report("a.md", doc, f"- {new}\n", declarations)
+    assert f"  - 認めない: 「{old}」→「{new}」 ({reason})" in text
+    assert "(うち認めない・無効 1 件)" in text
+
+
+def test_refused_paraphrase_is_not_used_for_matching():
+    old = "本番のデータは置けません。"
+    new = "- 本番のデータ: 置ける\n"
+    declarations = declare(same={"置けません": "置ける"})
+    assert check.report("a.md", old, new, declarations).count("否定・禁止") == 2
+
+
+def test_map_entries_must_exist_in_the_documents():
+    declarations = declare(
+        same={"締め切り": "締切日", "存在しない言葉": "x"}, pairs=[["A 装置", "A-1"]]
+    )
+    text = check.report("a.md", DUP_OLD, DUP_NEW, declarations)
+    assert "  - 無効: 「締め切り」→「締切日」 (圧縮後の文書に「締切日」が無い)" in text
+    assert check.unused_declarations(declarations) == [
+        "「存在しない言葉」が元の文書に無い (same)",
+        "別名の組「A 装置」「A-1」が元の文書に無い",
+    ]
+
+
+def test_declared_pairs_are_checked():
+    old = "| 装置 | 機番 |\n| --- | --- |\n| 塗装ロボット | R-03 |\n"
+    declarations = declare(pairs=[["塗装ロボット", "R-03"]])
+    text = check.report("a.md", old, "- R-03\n", declarations)
+    assert "  - 塗装ロボット / R-03 → 「塗装ロボット」が無い" in text
+    assert "  - 別名の組: 「塗装ロボット」と「R-03」" in text
+
+
+def test_parse_map_reports_broken_input():
+    assert check.parse_map("{").errors[0].startswith("マップの JSON を読めません")
+    assert check.parse_map("[]").errors == [
+        "マップは {...} (オブジェクト) で書いてください"
+    ]
+    broken = check.parse_map('{"same": [["a"]], "merged": [1], "extra": {}}')
+    assert broken.items == []
+    assert broken.errors[-1] == "知らない項目です: extra"
+    listed = check.parse_map('{"same": [["a", "b"]], "merged": [["c", "d"]]}')
+    assert [(d.kind, d.old, d.new) for d in listed.items] == [
+        ("same", "a", "b"),
+        ("merged", "c", "d"),
+    ]
+
+
+def test_split_map_takes_only_the_block_after_the_patch():
+    patch = add_file_patch("a.md", "*** Begin Map\n本文")
+    text = patch + '*** Begin Map\n{"same": {}}\n*** End Map\n'
+    rest, body = check.split_map(text)
+    assert rest == patch
+    assert body == '{"same": {}}\n'
+    assert check.split_map(patch) == (patch, None)
+
+
+def test_compare_with_map_option(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    (tmp_path / "old.md").write_text(DUP_OLD, encoding="utf-8")
+    (tmp_path / "new.md").write_text(DUP_NEW, encoding="utf-8")
+    (tmp_path / "map.json").write_text(
+        '{"same": {"7日": "1週間", "無い言葉": "x"}}', encoding="utf-8"
+    )
+    old, new, mapping = (str(tmp_path / n) for n in ("old.md", "new.md", "map.json"))
+    assert check.main(["--compare", old, new, "--map", mapping]) == 0
+    out = capsys.readouterr().out
+    assert "  - 言い換え: 「7日」→「1週間」 (数値が変わる)" in out
+    assert "### 使えなかった申告\n\n- 「無い言葉」が元の文書に無い (same)" in out
 
 
 # ---------------------------------------------------------------------------
@@ -624,3 +892,45 @@ def test_skill_restructures_to_remove_duplication():
     assert "**違いを消さない**" in body
     assert "**元の章がどこへ行ったかの一覧**" in body
     assert "元の見出しの構成は、必要がなければ保つ" not in body
+
+
+def test_skill_merges_paraphrased_duplicates_but_keeps_aliases():
+    body = skill_body()
+    assert "### 言い換えの重複をまとめる" in body
+    assert "**主語・対象・条件・数値が 1 つでも違う文はまとめない**" in body
+    assert "**言葉の揺れは 1 つにそろえる**" in body
+    assert "**別名の組はそろえない**" in body
+    assert "- **別名の組**: 同じ物を指す名前と識別子" in body
+
+
+def test_skill_explains_the_map():
+    """申告の例が check.py で読め、出力するコマンドの例にマップがある"""
+    import json
+
+    body = skill_body()
+    assert "### 言い換えの申告" in body
+    example = body.split("```json\n", 1)[1].split("```", 1)[0]
+    declarations = check.parse_map(example)
+    assert declarations.errors == []
+    assert {d.kind for d in declarations.items} == {"same", "merged", "pairs"}
+    assert json.loads(example)
+    command = body.split("```powershell\n", 2)[2].split("```", 1)[0]
+    rest, mapping = check.split_map(command)
+    assert mapping is not None and check.parse_map(mapping).errors == []
+    assert rest.rstrip().endswith(
+        "'@ | python ${CTX} run -- python ${SKILL_DIR}/check.py"
+    )
+    for words in [
+        "**別名の組**",
+        "**申告された言い換え**",
+        "使えなかった申告",
+        "向きが逆",
+    ]:
+        assert words in body, words
+
+
+def test_skill_example_of_merged_line_matches():
+    """SKILL.md の「否定の形を残す」まとめ方の例が、申告どおりに照合される"""
+    body = skill_body()
+    line = body.split("(例 `", 1)[1].split("`", 1)[0]
+    assert line in DUP_NEW

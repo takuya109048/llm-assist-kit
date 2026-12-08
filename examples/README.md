@@ -45,7 +45,7 @@ PS> ctx --list
        skill  compress-doc  (C:/tools/llm-assist-kit/skills/compress-doc/SKILL.md)
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
 
-17 ファイル / スキル 3 / 推定 17,366 トークン
+17 ファイル / スキル 3 / 推定 19,277 トークン
 ```
 
 ## `.ctxignore` の全パターン

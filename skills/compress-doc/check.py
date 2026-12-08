@@ -13,15 +13,28 @@
   (数値と単位・人や組織の名前・URL・コード・英字の語・かぎかっこの語・カタカナ語)
 - 要確認の文: 否定・禁止・条件・例外・義務・確かさの言葉を含む元の文のうち、
   圧縮後の文書に「内容が同じで、同じ種類の言葉もある行」が見つからないもの
-  (禁止が消えた、「検討中」が言い切りになった、ただし書きが消えた、などを見つける)
+  (禁止が消えた、「検討中」が言い切りになった、ただし書きが消えた、以上が以下になった、などを見つける)
+- 別名の組: 「塗装ロボット (R-03)」のような名前と識別子の組のうち、圧縮後に片方が消えたもの・
+  1 か所も並んで書かれていないもの
 
-どちらも、LLM が意図して削ったものか、落としてはいけない情報かを見直すための手がかり。
+どれも、LLM が意図して削ったものか、落としてはいけない情報かを見直すための手がかり。
+
+パッチの後ろ (`*** End Patch` の次の行から) に `*** Begin Map` 〜 `*** End Map` で、
+圧縮で行った言い換えの申告 (JSON) を付けられる:
+
+    {"same": {"元の言い方": "新しい言い方"},
+     "merged": [{"from": "元の文", "to": "まとめた先の行の一部"}],
+     "pairs": [["装置名", "機番"]]}
+
+申告は照合に使うが、元の文書・圧縮後の文書に実在しないもの、否定・条件などの言葉の種類や
+以上・以下の向きが変わるもの、別名の組を 1 つにするものは認めない。使った申告は結果に一覧で出す。
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -83,6 +96,14 @@ KATAKANA_STOPWORDS = frozenset(
     イメージ レベル タイミング パターン ベース サポート チェック メンバー プロジェクト
     スケジュール ページ テキスト ダウンロード インストール クリック""".split()
 )
+
+
+def katakana_stem(word: str) -> str:
+    """カタカナ語の語末の長音を外す (「サーバー」と「サーバ」を同じ語とみなす)"""
+    return word.rstrip("ー") or word
+
+
+KATAKANA_STEMS = frozenset(katakana_stem(w) for w in KATAKANA_STOPWORDS)
 
 
 @dataclass
@@ -176,7 +197,11 @@ def extract_keys(text: str) -> Keys:
         elif w[0].isupper() and not sentence_start(rest, m.start()):
             words.add(w)  # 文の途中で大文字で始まる語 (固有名詞らしい)
     quotes = {a or b for a, b in QUOTE_RE.findall(rest)}
-    katakana = {k.rstrip("・") for k in KATAKANA_RE.findall(rest)} - KATAKANA_STOPWORDS
+    katakana = {
+        k
+        for k in (k.rstrip("・") for k in KATAKANA_RE.findall(rest))
+        if katakana_stem(k) not in KATAKANA_STEMS
+    }
     return Keys(numbers, names, urls, code, words, quotes, katakana)
 
 
@@ -191,6 +216,8 @@ def present(key: str, category: str, new_text: str, new_keys: Keys) -> bool:
         # コードブロックは、行頭の空白を無視して中身がそのまま残っているかを見る
         squeeze = re.compile(r"[ \t]+")
         return squeeze.sub(" ", key) in squeeze.sub(" ", new_text)
+    if category == "katakana":
+        return katakana_stem(key) in new_text
     return key in new_text
 
 
@@ -216,7 +243,8 @@ MARKER_GROUPS = [
     (
         "否定・禁止",
         re.compile(
-            r"ない|なく|ません|せず|(?<![まわ必])ず[、。にとも]|禁止|不可|不要|なし|無し"
+            r"ない|なく|無い|無く|ません|せず|(?<![まわ必])ず(?:[、。にとも]|(?=[一-龯]))"
+            r"|禁止|不可|不要|なし|無し"
         ),
     ),
     (
@@ -228,12 +256,24 @@ MARKER_GROUPS = [
         re.compile(
             r"場合|とき[はに、]|際[はに、]|(?<![0-9])(?<![0-9] )時[はの]|前に|(?<!最)後に"
             r"|以上(?!の)|以下(?!の)|未満|以前|以降|超え"
+            r"|(?<![もあ])たら(?![すしさせ])|なら(?![なずびでれ])"
         ),
     ),
     ("義務", re.compile(r"必ず|必須|必要")),
     ("見込み", re.compile(r"予定|見込|目標|想定")),
     ("未確定", re.compile(r"検討|未定|未決定|可能性|暫定|かもしれ")),
     ("許可", re.compile(r"構わ|かまわ|差し支え|(?<!不)可(?!能)|てもよい|ても良い")),
+]
+# 範囲の向き。同じ「条件」でも、以上 (下限) と以下 (上限) が入れ替わると意味が逆になる
+DIRECTIONS = [
+    # 「以上のように」「以上です」(ここまでの内容) は範囲ではない
+    (
+        "以上",
+        re.compile(
+            r"以上(?!の?(?:よう|とおり|通り)|です|となります)|超|上回|以降|より多|より後"
+        ),
+    ),
+    ("以下", re.compile(r"以下|未満|以内|下回|以前|まで|より少|より前")),
 ]
 # 読み手へのお願い・挨拶 (前置きとして削ってよい言い方。言葉の種類を判断する前に外す)
 READER_PHRASE_RE = re.compile(
@@ -247,6 +287,12 @@ PERMISSIVE_RE = re.compile(
     r"構いません|構わない|かまいません|かまわない|差し支えない|差し支えありません"
     r"|問題ない|問題ありません"
 )
+# 「〜しなければならない」「〜しないといけません」などは否定ではなく義務 (否定の言葉として数えない)
+OBLIGATION_RE = re.compile(
+    r"(?:なければ|なくては|なくちゃ|ないと|ねば)"
+    r"(?:ならな[いかく]|ならず|なりません|いけな[いかく]|いけません|だめ|ダメ)"
+    r"|ざるを得(?:ない|ません)"
+)
 CJK_RUN_RE = re.compile(r"[一-龯々]+|[ァ-ヺ][ァ-ヺー]+")
 TOKEN_RE = re.compile(
     r"[A-Za-z][A-Za-z0-9_.+#-]*[A-Za-z0-9+#]|[A-Za-z]{2,}|(?<![A-Za-z0-9])[A-Z](?![A-Za-z0-9])"
@@ -255,8 +301,8 @@ TOKEN_RE = re.compile(
 # 内容の比較に使わない語 (言葉の種類の側で見るもの・どこにでも出るもの)
 STOP_TOKENS = frozenset(
     """禁止 不可 不要 無し 以外 但し 例外 場合 以上 以下 未満 以前 以降 必須 必要 予定 見込 目標
-    想定 検討 未定 未決 決定 可能 能性 暫定 注意 内容 発生 実施 実行 必 際 仮 可 不 未 時 前 後
-    """.split()
+    想定 検討 未定 未決 決定 可能 能性 暫定 注意 内容 発生 実施 実行 必 際 仮 可 不 未 無 時 前
+    後 超 以内 下回 上回""".split()
 )
 # 元の節の内容の語のうち、この割合以上 (かつ 2 語以上) が 1 つの行 (と見出し・親の行) にあれば
 # 対応とみなす。語が 2 つしかない節は、2 つともそろう必要がある
@@ -282,22 +328,29 @@ def marker_groups(text: str) -> set[str]:
     """文に含まれる言葉の種類"""
     text = CONTRAST_RE.sub("、", READER_PHRASE_RE.sub("", text))
     groups = {"許可"} if PERMISSIVE_RE.search(text) else set()
-    text = PERMISSIVE_RE.sub("", text)
+    if OBLIGATION_RE.search(text):
+        groups.add("義務")
+    text = OBLIGATION_RE.sub("", PERMISSIVE_RE.sub("", text))
     groups |= {name for name, pattern in MARKER_GROUPS if pattern.search(text)}
     return groups
+
+
+def directions(text: str) -> set[str]:
+    """文に含まれる範囲の向き (以上・以下)"""
+    return {name for name, pattern in DIRECTIONS if pattern.search(text)}
 
 
 def content_tokens(text: str) -> set[str]:
     """文の内容を表す語
 
     漢字は 2 文字ずつ (1 文字だけならその字。動詞の「置く」「置かない」も同じ字になる)、
-    カタカナ語は 1 語として、英字の語と数値はそのまま。
+    カタカナ語は 1 語として (語末の長音は外す)、英字の語と数値はそのまま。
     """
     tokens = set()
     text = READER_PHRASE_RE.sub("", text)
     for run in CJK_RUN_RE.findall(text):
         if run[0] >= "ァ" and run[0] <= "ヺ":
-            tokens.add(run)
+            tokens.add(katakana_stem(run))
         elif len(run) == 1:
             tokens.add(run)
         else:
@@ -396,15 +449,15 @@ def parent_context(line: str) -> str:
     return re.split(r"(?<=[。!?])", body, maxsplit=1)[0]
 
 
-def context_units(text: str) -> list[tuple[str, str]]:
-    """圧縮後の文書の行 (文) ごとの (内容を探す範囲, 言葉の種類と数値を探す範囲)
+def context_units(text: str) -> list[tuple[str, str, str]]:
+    """圧縮後の文書の行 (文) ごとの (内容を探す範囲, 言葉の種類と数値を探す範囲, 行)
 
     行に対応する元の文は、その行の見出し・表の列名・親の箇条書きも合わせて読むと
     意味が通ることが多い。内容の語は親の箇条書きの行全体からも探すが、否定・条件などの
     言葉と数値は、その行 (文) と見出し・列名・親の行の見出し (「予算:」など) からだけ探す
     (親の行の別の文にある言葉で、対応したことにしない)。
     """
-    units: list[tuple[str, str]] = []
+    units: list[tuple[str, str, str]] = []
     headings: list[tuple[int, str]] = []
     parents: list[tuple[int, str, str]] = []  # (字下げ, 行全体, 行の見出し)
     table_header: str | None = None
@@ -420,7 +473,7 @@ def context_units(text: str) -> list[tuple[str, str]]:
             ]
             parents, table_header = [], None
             joined = " ".join(h for _, h in headings)
-            units.append((joined, joined))
+            units.append((joined, joined, line))
             continue
         if MARKUP_LINE_RE.match(line):
             continue
@@ -448,12 +501,69 @@ def context_units(text: str) -> list[tuple[str, str]]:
                 (
                     " ".join([*content_context, *extra, sentence]),
                     " ".join([*local_context, *extra, *conditional, sentence]),
+                    line,
                 )
             )
     return units
 
 
-Unit = tuple[set[str], set[str], set[str]]  # (内容の語, 言葉の種類, 人名・数値)
+@dataclass
+class Unit:
+    """圧縮後の文書の 1 文と、照合に使うもの"""
+
+    tokens: set[str]  # 内容の語 (見出し・親の箇条書きの行を含む)
+    groups: set[str]  # 言葉の種類
+    facts: set[str]  # 人名・数値
+    directions: set[str]  # 範囲の向き (以上・以下)
+    line: str  # その文がある行 (申告の「まとめた先」を探す)
+
+
+def make_units(new: str) -> list[Unit]:
+    return [
+        Unit(
+            content_tokens(content),
+            marker_groups(local),
+            fact_keys(local),
+            directions(local),
+            compact(line),
+        )
+        for content, local, line in context_units(new)
+    ]
+
+
+def reversed_direction(wanted: set[str], found: set[str]) -> bool:
+    """以上が以下に (以下が以上に) なっているか"""
+    return bool(wanted) and not (wanted & found) and bool(found - wanted)
+
+
+def lacking(
+    clause_groups: set[str],
+    clause_dirs: set[str],
+    clause_facts: set[str],
+    groups: set[str],
+    dirs: set[str],
+    facts: set[str],
+) -> str | None:
+    """対応する行に足りないもの (無ければ None)"""
+    missing = clause_groups - groups
+    if missing:
+        labels = "・".join(n for n, _ in MARKER_GROUPS if n in missing)
+        return f"「{labels}」の言葉が無い"
+    if reversed_direction(clause_dirs, dirs):
+        return "以上・以下の向きが逆"
+    missing_facts = clause_facts - facts
+    if missing_facts:
+        return f"{', '.join(sorted(missing_facts))} が無い"
+    return None
+
+
+def at_line(where: str, reason: str) -> str:
+    """lacking の理由に、どの行のことかを付ける"""
+    if reason.startswith("「"):
+        return reason if where == "対応する行" else f"{where}に{reason}"
+    if reason.endswith("が逆"):
+        return f"{where}の{reason}"
+    return f"{where}に {reason}"
 
 
 def match_clause(clause: str, groups: set[str], units: list[Unit]) -> str | None:
@@ -461,46 +571,349 @@ def match_clause(clause: str, groups: set[str], units: list[Unit]) -> str | None
     tokens = content_tokens(clause)
     if not tokens:
         return None
-    facts = fact_keys(clause)
+    facts, dirs = fact_keys(clause), directions(clause)
     best_cover, best_reason = 0.0, ""
-    for unit_tokens, unit_groups, unit_facts in units:
-        matched = len(tokens & unit_tokens)
+    for unit in units:
+        matched = len(tokens & unit.tokens)
         cover = matched / len(tokens)
         if cover < COVERAGE or matched < min(MIN_MATCH, len(tokens)):
             continue
-        missing = groups - unit_groups
-        missing_facts = facts - unit_facts
-        if not missing and not missing_facts:
+        reason = lacking(groups, dirs, facts, unit.groups, unit.directions, unit.facts)
+        if reason is None:
             return None
         if cover > best_cover:
-            best_cover = cover
-            if missing:
-                labels = "・".join(n for n, _ in MARKER_GROUPS if n in missing)
-                best_reason = f"「{labels}」の言葉が無い"
-            else:
-                shown = ", ".join(sorted(missing_facts))
-                best_reason = f"対応する行に {shown} が無い"
+            best_cover, best_reason = cover, at_line("対応する行", reason)
     return best_reason or "対応する行が見つからない"
 
 
-def unmatched_sentences(old: str, new: str) -> list[tuple[str, str]]:
+def match_merged(
+    sentence: str,
+    found: list[tuple[str, set[str]]],
+    merged: list[tuple[str, str]],
+    units: list[Unit],
+) -> str | None:
+    """申告で「まとめた」とされた文を、まとめた先の行と照らし合わせる
+
+    申告が無ければ "" を返す。まとめた先の行に、元の文の言葉の種類・数値・名前・範囲の向きが
+    そろっていれば None、足りなければ理由。
+    """
+    whole = compact(sentence)
+    for old, new in merged:
+        old_c = compact(old)
+        if not (old_c in whole and len(old_c) * 2 >= len(whole)) and whole not in old_c:
+            continue
+        targets = [u for u in units if compact(new) in u.line]
+        if not targets:
+            continue
+        groups = set().union(*(u.groups for u in targets))
+        dirs = set().union(*(u.directions for u in targets))
+        facts = set().union(*(u.facts for u in targets))
+        reason = lacking(
+            set().union(*(g for _, g in found)),
+            set().union(*(directions(c) for c, _ in found)),
+            set().union(*(fact_keys(c) for c, _ in found)),
+            groups,
+            dirs,
+            facts,
+        )
+        return None if reason is None else at_line("まとめた先の行", reason)
+    return ""
+
+
+def unmatched_sentences(
+    old: str,
+    new: str,
+    same: list[tuple[str, str]] | None = None,
+    merged: list[tuple[str, str]] | None = None,
+) -> list[tuple[str, str]]:
     """元の文書の要確認の文のうち、圧縮後に対応する行が無いもの (文, 理由)
 
-    否定・条件などの言葉を含む節ごとに、内容の 6 割以上と同じ種類の言葉がそろった行
-    (見出し・表の列名・親の箇条書きを含む) を探す。
+    否定・条件などの言葉を含む節ごとに、内容の半分以上と同じ種類の言葉がそろった行
+    (見出し・表の列名・親の箇条書きを含む) を探す。same (認めた言い換え) は、元の文を
+    言い換えてから探す。merged (まとめた文) は、見つからなかった文をまとめた先の行と比べる。
     """
-    units = [
-        (content_tokens(content), marker_groups(local), fact_keys(local))
-        for content, local in context_units(new)
-    ]
+    units = make_units(new)
     result = []
     for sentence, found in critical_sentences(old):
+        if same:
+            replaced = substitute(sentence, same)
+            if replaced != sentence:
+                found = [f for _, fs in critical_sentences(replaced) for f in fs]
+        reason = None
         for clause, groups in found:
             reason = match_clause(clause, groups, units)
             if reason:
-                result.append((sentence, reason))
                 break
+        if reason and merged:
+            merged_reason = match_merged(sentence, found, merged, units)
+            if merged_reason != "":
+                reason = merged_reason
+        if reason:
+            result.append((sentence, reason))
     return result
+
+
+# ---------------------------------------------------------------------------
+# 別名の組 (装置名と機番など、同じ物を指すが両方残すもの)
+# ---------------------------------------------------------------------------
+
+# 「塗装ロボット (R-03)」「経費システム (ES)」: 日本語の名前と、括弧の中の英字を含む識別子
+PAIR_RE = re.compile(
+    r"([一-龯々ァ-ヺーA-Za-z0-9_-]{2,30})[ \t]*\([ \t]*"
+    r"([A-Za-z0-9][A-Za-z0-9_.\-/#]*)[ \t]*\)"
+)
+
+
+def compact(text: str) -> str:
+    """照合用: 強調の記号と空白を除く"""
+    return re.sub(r"\s+", "", normalize(text).replace("**", ""))
+
+
+def searchable(text: str) -> str:
+    """申告の言葉を探す文書 (折り返しをつなげ、強調の記号を除く)"""
+    return "\n".join(plain_lines(text)).replace("**", "")
+
+
+def loose(phrase: str) -> re.Pattern[str]:
+    """空白の有無を問わずに phrase を探す正規表現"""
+    chars = [c for c in normalize(phrase).replace("**", "") if not c.isspace()]
+    return re.compile(r"[ \t]*".join(re.escape(c) for c in chars))
+
+
+def substitute(text: str, same: list[tuple[str, str]]) -> str:
+    """認めた言い換えで、元の言い方を新しい言い方に置き換える (長いものから)"""
+    for old, new in sorted(same, key=lambda p: -len(p[0])):
+        text = loose(old).sub(lambda _m, new=new: new, text)
+    return text
+
+
+def identifier(word: str) -> bool:
+    """機番・型番・略称らしい語 (英字を含み、数字か 2 文字以上の大文字がある)"""
+    letters = re.search(r"[A-Za-z]", word)
+    upper = sum(c.isupper() for c in word)
+    return bool(letters) and (bool(re.search(r"\d", word)) or upper >= 2)
+
+
+def auto_pairs(old: str) -> list[tuple[str, str]]:
+    """元の文書の「名前 (識別子)」の組"""
+    pairs: list[tuple[str, str]] = []
+    for name, ident in PAIR_RE.findall(searchable(old)):
+        name = name.strip("_-")
+        if (
+            JAPANESE_RE.search(name)
+            and identifier(ident)
+            and ident not in name
+            and (name, ident) not in pairs
+        ):
+            pairs.append((name, ident))
+    return pairs
+
+
+def pair_problems(new: str, pairs: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """別名の組のうち、圧縮後に片方が無いか、1 か所も並んで書かれていないもの"""
+    lines = [compact(line) for line in plain_lines(new)]
+    near = lines + [compact(content) for content, _, _ in context_units(new)]
+    whole = "\n".join(lines)
+    problems = []
+    for name, ident in pairs:
+        n, i = compact(name), compact(ident)
+        if n not in whole and i not in whole:
+            problems.append((name, ident, "どちらも無い"))
+        elif n not in whole:
+            problems.append((name, ident, f"「{name}」が無い"))
+        elif i not in whole:
+            problems.append((name, ident, f"「{ident}」が無い"))
+        elif not any(n in text and i in text for text in near):
+            problems.append(
+                (name, ident, "同じ行 (見出し・親の行を含む) に並んでいない")
+            )
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 言い換えの申告 (マップ)
+# ---------------------------------------------------------------------------
+
+MAP_BEGIN = "*** Begin Map"
+MAP_END = "*** End Map"
+
+
+@dataclass
+class Declaration:
+    kind: str  # same (言い換え) / merged (まとめた) / pairs (別名の組)
+    old: str
+    new: str
+
+
+@dataclass
+class Declarations:
+    """パッチに付けられた申告と、どのファイルで使ったか"""
+
+    items: list[Declaration]
+    errors: list[str]
+    used: set[int]
+
+
+def split_map(text: str) -> tuple[str, str | None]:
+    """最後の `*** End Patch` より後ろの `*** Begin Map` 〜 `*** End Map` を切り出す
+
+    (マップを除いたパッチ, マップの中身) を返す。マップが無ければ中身は None。
+    """
+    lines = text.splitlines(keepends=True)
+    ends = [i for i, line in enumerate(lines) if line.strip() == "*** End Patch"]
+    start = ends[-1] + 1 if ends else 0
+    begin = next(
+        (i for i in range(start, len(lines)) if lines[i].strip() == MAP_BEGIN), None
+    )
+    if begin is None:
+        return text, None
+    stop = next(
+        (i for i in range(begin + 1, len(lines)) if lines[i].strip() == MAP_END),
+        len(lines),
+    )
+    body = "".join(lines[begin + 1 : stop])
+    return "".join(lines[:begin] + lines[stop + 1 :]), body
+
+
+def parse_map(body: str) -> Declarations:
+    """マップ (JSON) を読む。形の違う項目は errors に入れて飛ばす"""
+    result = Declarations([], [], set())
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError as e:
+        result.errors.append(f"マップの JSON を読めません ({e.lineno} 行目: {e.msg})")
+        return result
+    if not isinstance(data, dict):
+        result.errors.append("マップは {...} (オブジェクト) で書いてください")
+        return result
+
+    def add(kind: str, old: object, new: object) -> None:
+        if (
+            isinstance(old, str)
+            and isinstance(new, str)
+            and old.strip()
+            and new.strip()
+        ):
+            result.items.append(Declaration(kind, old.strip(), new.strip()))
+        else:
+            result.errors.append(f"{kind} の項目の形が違います: {old!r} → {new!r}")
+
+    same = data.get("same", {})
+    if isinstance(same, dict):
+        for old, new in same.items():
+            add("same", old, new)
+    elif isinstance(same, list):
+        for item in same:
+            if isinstance(item, list) and len(item) == 2:
+                add("same", item[0], item[1])
+            else:
+                add("same", item, None)
+    for item in data.get("merged", []) if isinstance(data.get("merged"), list) else []:
+        if isinstance(item, dict):
+            add("merged", item.get("from"), item.get("to"))
+        elif isinstance(item, list) and len(item) == 2:
+            add("merged", item[0], item[1])
+        else:
+            add("merged", item, None)
+    for item in data.get("pairs", []) if isinstance(data.get("pairs"), list) else []:
+        if isinstance(item, list) and len(item) == 2:
+            add("pairs", item[0], item[1])
+        else:
+            add("pairs", item, None)
+    unknown = sorted(set(data) - {"same", "merged", "pairs"})
+    if unknown:
+        result.errors.append(f"知らない項目です: {', '.join(unknown)}")
+    return result
+
+
+def refusal(old: str, new: str, pairs: list[tuple[str, str]]) -> str | None:
+    """認めない言い換えの理由 (認めるなら None)"""
+    before, after = marker_groups(old), marker_groups(new)
+    if before != after:
+        lost = [n for n, _ in MARKER_GROUPS if n in before - after]
+        if lost:
+            return f"「{'・'.join(lost)}」の言葉が消える"
+        added = [n for n, _ in MARKER_GROUPS if n in after - before]
+        return f"「{'・'.join(added)}」の言葉が増える"
+    if directions(old) != directions(new):
+        return "以上・以下の向きが変わる"
+    o, n = compact(old), compact(new)
+    for name, ident in pairs:
+        members = {compact(name), compact(ident)}
+        in_old = {m for m in members if m in o}
+        in_new = {m for m in members if m in n}
+        if in_old - in_new and in_new:
+            return f"別名の組 ({name} / {ident}) の片方を消す"
+    return None
+
+
+@dataclass
+class Reviewed:
+    """1 ファイル分の、認めた申告と報告の行"""
+
+    same: list[tuple[str, str]]
+    merged: list[tuple[str, str]]
+    pairs: list[tuple[str, str]]
+    lines: list[str]
+    refused: int
+
+
+def short(text: str, limit: int = 40) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def review_declarations(
+    declarations: Declarations, old: str, new: str, pairs: list[tuple[str, str]]
+) -> Reviewed:
+    """申告のうち、このファイルの元の文書にあるものを確かめる"""
+    old_text, new_text = searchable(old), searchable(new)
+    result = Reviewed([], [], [], [], 0)
+    for index, item in enumerate(declarations.items):
+        if item.kind == "pairs":
+            if loose(item.old).search(old_text) and loose(item.new).search(old_text):
+                declarations.used.add(index)
+                result.pairs.append((item.old, item.new))
+                result.lines.append(f"別名の組: 「{item.old}」と「{item.new}」")
+            continue
+        if not loose(item.old).search(old_text):
+            continue
+        declarations.used.add(index)
+        shown = f"「{short(item.old)}」→「{short(item.new)}」"
+        if not loose(item.new).search(new_text):
+            result.lines.append(
+                f"無効: {shown} (圧縮後の文書に「{short(item.new)}」が無い)"
+            )
+            result.refused += 1
+            continue
+        if item.kind == "merged":
+            result.merged.append((item.old, item.new))
+            result.lines.append(f"まとめた: {shown}")
+            continue
+        reason = refusal(item.old, item.new, pairs)
+        if reason:
+            result.lines.append(f"認めない: {shown} ({reason})")
+            result.refused += 1
+            continue
+        result.same.append((item.old, item.new))
+        note = (
+            " (数値が変わる)" if number_keys(item.old) != number_keys(item.new) else ""
+        )
+        result.lines.append(f"言い換え: {shown}{note}")
+    return result
+
+
+def unused_declarations(declarations: Declarations) -> list[str]:
+    """どのファイルの元の文書にも見つからなかった申告と、読めなかった申告"""
+    lines = list(declarations.errors)
+    for index, item in enumerate(declarations.items):
+        if index in declarations.used:
+            continue
+        if item.kind == "pairs":
+            lines.append(f"別名の組「{item.old}」「{item.new}」が元の文書に無い")
+        else:
+            lines.append(f"「{short(item.old)}」が元の文書に無い ({item.kind})")
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -545,8 +958,10 @@ def show(value: str) -> str:
     return f"`{first}`" if "`" not in first else first
 
 
-def report(path: str, old: str, new: str) -> str:
-    """1 ファイル分の圧縮の結果"""
+def report(
+    path: str, old: str, new: str, declarations: Declarations | None = None
+) -> str:
+    """1 ファイル分の圧縮の結果 (declarations は LLM が申告した言い換え)"""
     before, after = count_chars(old), count_chars(new)
     ratio = f"{after / before:.0%}" if before else "-"
     lines = [
@@ -555,7 +970,18 @@ def report(path: str, old: str, new: str) -> str:
         f"- 文字数: {before:,} → {after:,} (元の {ratio}、{before - after:,} 字減)",
         f"- 行数 (空行を除く): {count_lines(old):,} → {count_lines(new):,}",
     ]
-    lost = missing_keys(old, new)
+    pairs = auto_pairs(old)
+    reviewed = (
+        review_declarations(declarations, old, new, pairs)
+        if declarations
+        else Reviewed([], [], [], [], 0)
+    )
+    pairs += [p for p in reviewed.pairs if p not in pairs]
+    if reviewed.same:
+        old_for_keys = substitute(normalize(old).replace("**", ""), reviewed.same)
+    else:
+        old_for_keys = old
+    lost = missing_keys(old_for_keys, new)
     if not lost:
         lines.append("- 消えた重要語: なし")
     else:
@@ -570,7 +996,7 @@ def report(path: str, old: str, new: str) -> str:
                 f" ほか {len(keys) - SHOW_LIMIT} 件" if len(keys) > SHOW_LIMIT else ""
             )
             lines.append(f"  - {label}: {shown}{more}")
-    unmatched = unmatched_sentences(old, new)
+    unmatched = unmatched_sentences(old, new, reviewed.same, reviewed.merged)
     if not unmatched:
         lines.append("- 要確認の文: なし")
     else:
@@ -583,6 +1009,21 @@ def report(path: str, old: str, new: str) -> str:
             lines.append(f"  - {text} → {reason}")
         if len(unmatched) > SHOW_LIMIT:
             lines.append(f"  - ほか {len(unmatched) - SHOW_LIMIT} 件")
+    if pairs:
+        broken = pair_problems(new, pairs)
+        title = "- 別名の組 (名前と機番・型番・略称など、両方残すもの)"
+        if not broken:
+            lines.append(f"{title}: {len(pairs)} 組とも残っている")
+        else:
+            lines.append(f"{title}: {len(pairs)} 組中 {len(broken)} 組が崩れた")
+            for name, ident, reason in broken[:SHOW_LIMIT]:
+                lines.append(f"  - {name} / {ident} → {reason}")
+    if reviewed.lines:
+        refused = (
+            f" (うち認めない・無効 {reviewed.refused} 件)" if reviewed.refused else ""
+        )
+        lines.append(f"- 申告された言い換え: {len(reviewed.lines)} 件{refused}")
+        lines.extend(f"  - {line}" for line in reviewed.lines)
     return "\n".join(lines)
 
 
@@ -623,7 +1064,23 @@ def target_paths(apply: ModuleType, patch_text: str) -> list[str]:
     return [p for p in paths if p not in moved and not apply.unsafe_path(p)]
 
 
+def read_declarations(map_body: str | None) -> Declarations | None:
+    return None if map_body is None else parse_map(map_body)
+
+
+def unused_section(declarations: Declarations | None) -> str:
+    """どのファイルにも使えなかった申告 (無ければ空)"""
+    if declarations is None:
+        return ""
+    unused = unused_declarations(declarations)
+    if not unused:
+        return ""
+    return "\n".join(["### 使えなかった申告", "", *(f"- {line}" for line in unused)])
+
+
 def apply_and_report(patch_text: str) -> int:
+    patch_text, map_body = split_map(patch_text)
+    declarations = read_declarations(map_body)
     apply = load_apply()
     try:
         paths = target_paths(apply, patch_text)
@@ -645,8 +1102,11 @@ def apply_and_report(patch_text: str) -> int:
         old, new = before[path], read_text(Path(path))
         if old is None or new is None or old == new:
             continue  # 新しく作ったファイル・失敗したファイル・変わらなかったファイル
-        sections.append(report(path, old, new))
+        sections.append(report(path, old, new, declarations))
     if sections:
+        unused = unused_section(declarations)
+        if unused:
+            sections.append(unused)
         print()
         print("## 圧縮の確認")
         print()
@@ -674,6 +1134,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("OLD", "NEW"),
         help="パッチを使わず、2 つのファイルを比べる",
     )
+    parser.add_argument(
+        "--map",
+        metavar="JSON",
+        help="--compare で使う、言い換えの申告 (JSON) のファイル",
+    )
     args = parser.parse_args(argv)
 
     if args.compare:
@@ -682,7 +1147,18 @@ def main(argv: list[str] | None = None) -> int:
         if old is None or new is None:
             print("ファイルを読めません", file=sys.stderr)
             return 2
-        print(report(str(new_path), old, new))
+        declarations = None
+        if args.map:
+            map_body = read_text(Path(args.map))
+            if map_body is None:
+                print("マップのファイルを読めません", file=sys.stderr)
+                return 2
+            declarations = parse_map(map_body)
+        print(report(str(new_path), old, new, declarations))
+        unused = unused_section(declarations)
+        if unused:
+            print()
+            print(unused)
         return 0
 
     if args.file == "-":
