@@ -206,8 +206,8 @@ def test_read_profile_detects_encoding(tmp_path: Path, raw: bytes, encoding: str
     p.write_bytes(raw)
     got = ps_result(
         any_shell(),
-        f"$i = Read-ProfileText {ps_quote(str(p))}; "
         "$i.Encoding + '|' + $i.Text.Contains([string][char]13)",
+        setup=f"$i = Read-ProfileText {ps_quote(str(p))}",
     )
     assert got == f"{encoding}|False"
 
