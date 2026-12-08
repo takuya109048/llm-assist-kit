@@ -1035,3 +1035,217 @@ def test_skill_has_the_rules_found_in_testing():
         "`「以上・以下」などの範囲の言葉が無い`",
     ]:
         assert words in body, words
+
+
+# ---------------------------------------------------------------------------
+# 資料から新しく書いた文書・スライドの照合 (--source)
+# ---------------------------------------------------------------------------
+
+NOTES = """\
+# 定例会議 議事録 (11月20日)
+
+出席: 田中部長、佐藤さん、鈴木さん
+
+## 新勤怠システムの導入
+
+新しい勤怠システム「TimeCard」を来年4月1日から導入する予定です。費用は年間120万円の見込みです。
+まずは開発部と営業部の2部署で、2月から試験運用を行います。試験運用の担当は佐藤さんです。
+
+## 打刻のルール
+
+出勤と退勤の打刻は必ず必要です。打刻を忘れた場合は、3日以内に上長に申請してください。
+
+## 課題
+
+- スマホからの打刻は、セキュリティの確認が終わるまで使えません。
+- 乾燥炉の温度が設定に対して±5℃以内であることを確認します。
+- 温度が±5℃を超えてずれている場合は、運転を止めて班長に連絡してください。
+"""
+
+SLIDES_GOOD = """\
+---
+marp: true
+theme: kit-slides
+paginate: true
+---
+
+<!-- _class: cover -->
+
+# 新勤怠システム TimeCard の導入
+
+---
+
+## 導入の概要
+
+- 来年4月1日から導入 (予定)
+- 費用: 年間120万円 (見込み)
+- 2月から開発部・営業部で試験運用 (担当: 佐藤さん)
+
+---
+
+<!-- _class: center -->
+
+## 打刻のルール
+
+- 出勤・退勤の打刻は必須
+- 打刻を忘れたら、3日以内に上長に申請
+- スマホからの打刻: セキュリティの確認が終わるまで使えない
+- 温度が±5℃を超えてずれている場合は、運転を止めて班長に連絡
+"""
+
+
+def test_is_slides_reads_front_matter():
+    assert check.is_slides(SLIDES_GOOD)
+    assert not check.is_slides(NOTES)
+    assert not check.is_slides("# marp: true\n")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "from_source", "kind"),
+    [
+        (NOTES, SLIDES_GOOD, True, check.SLIDES),
+        (NOTES, SLIDES_GOOD, False, check.SLIDES),  # --compare で資料とスライドを比べる
+        (SLIDES_GOOD, SLIDES_GOOD, False, check.COMPRESS),  # スライドの圧縮
+        (NOTES, GOOD, True, check.SOURCE),
+        (NOTES, GOOD, False, check.COMPRESS),
+    ],
+)
+def test_check_kind(old: str, new: str, from_source: bool, kind: str):
+    assert check.check_kind(old, new, from_source) == kind
+
+
+def test_slides_report_only_wrong_lines():
+    """スライドに載せていない説明の文は出さず、載せていない値は一覧にする"""
+    out = check.report("s.md", NOTES, SLIDES_GOOD, kind=check.SLIDES)
+    assert out.startswith("### s.md (スライド)\n\n- 文字数: 資料 ")
+    assert "- 要確認の文: なし" in out
+    assert "- スライドに載せていない値 (" in out
+    assert "  - 人・組織: `田中部長`, `鈴木さん`" in out
+    assert "TimeCard" not in out  # 説明の語 (英字・かぎかっこの語) は確かめない
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "reason"),
+    [
+        ("担当: 佐藤さん", "担当: 鈴木さん", "対応する行に 佐藤さん が無い"),
+        (
+            "スマホからの打刻: セキュリティの確認が終わるまで使えない",
+            "スマホからの打刻はできる",
+            "「否定・禁止」の言葉が無い",
+        ),
+        ("導入 (予定)", "導入", "「見込み」の言葉が無い"),
+        ("3日以内に", "3日を過ぎたら", "「以上・以下」などの範囲の言葉が無い"),
+        ("3日以内に", "3日以上たってから", "以上・以下の向きが逆"),
+    ],
+)
+def test_slides_find_wrong_lines(before: str, after: str, reason: str):
+    bad = SLIDES_GOOD.replace(before, after)
+    assert bad != SLIDES_GOOD
+    found = check.unmatched_sentences(NOTES, bad, brief=True)
+    assert [r for _, r in found if r.endswith(reason)], found
+
+
+def test_slides_keep_condition_of_kept_line():
+    """「不在のときは、保全課に連絡」の条件だけが消えた行を、残った節から見つける"""
+    old = "班長が不在のときは、保全課(内線 2345)に連絡します。"
+    good = (
+        "---\nmarp: true\n---\n\n## 異常時\n\n- 不在のときは保全課 (内線 2345) に連絡\n"
+    )
+    bad = "---\nmarp: true\n---\n\n## 異常時\n\n- 保全課 (内線 2345) に連絡\n"
+    assert check.unmatched_sentences(old, good, brief=True) == []
+    assert check.unmatched_sentences(old, bad, brief=True) == [
+        (old, "「条件」の言葉が無い")
+    ]
+
+
+def test_slides_do_not_match_lines_of_other_sentences():
+    """「±5℃以内を確認」を、別の文 (「±5℃を超えたら止める」) の行と比べて逆とは言わない"""
+    found = check.unmatched_sentences(NOTES, SLIDES_GOOD, brief=True)
+    assert [r for _, r in found if r != check.NOT_FOUND] == []
+
+
+def test_slides_ignore_both_missing_pairs():
+    old = "塗装ロボット (R-03) は毎週月曜日に点検します。乾燥炉 (D-11) は月1回です。"
+    new = "---\nmarp: true\n---\n\n## 点検\n\n- 塗装ロボット (R-03): 毎週月曜日\n"
+    out = check.report("s.md", old, new, kind=check.SLIDES)
+    assert "1 組とも残っている" in out  # 載せなかった D-11 の組は数えない
+    half = new.replace(" (R-03)", "")
+    assert "  - 塗装ロボット / R-03 → 「R-03」が無い" in check.report(
+        "s.md", old, half, kind=check.SLIDES
+    )
+
+
+def test_source_report_labels():
+    out = check.report("d.md", NOTES, GOOD, kind=check.SOURCE)
+    assert out.startswith("### d.md\n\n- 文字数: 資料 ")
+    assert "- 資料にあって文書に無い重要語 (" in out
+
+
+def test_directive_comments_are_not_content():
+    """Marp のディレクティブ (`<!-- _class: table -->`) は行として数えない"""
+    lines = check.plain_lines("<!-- _class: table -->\n\n## 予定\n")
+    assert all("_class" not in line for line in lines)
+
+
+def test_unit_after_number_is_not_a_word():
+    """「15分程度」「3日以内」の単位の漢字を、後ろの語とつなげない"""
+    assert "分程" not in check.content_tokens("デモは15分程度")
+    assert "日以" not in check.content_tokens("3日以内に申請")
+
+
+@pytest.mark.parametrize("text", ["見積もり確認の後", "毎日の始業前)"])
+def test_before_after_at_end_is_a_condition(text: str):
+    assert "条件" in check.marker_groups(text)
+
+
+@needs_binary
+def test_apply_with_source_reports_new_file(
+    project: Path, capsys: pytest.CaptureFixture[str]
+):
+    (project / "docs" / "notes.md").write_text(NOTES, encoding="utf-8")
+    bad = SLIDES_GOOD.replace("担当: 佐藤さん", "担当: 鈴木さん")
+    (project / "patch.txt").write_text(
+        add_file_patch("slides/a.md", bad), encoding="utf-8"
+    )
+    assert check.main(["-f", "patch.txt", "--source", "docs/notes.md"]) == 0
+    out = capsys.readouterr().out
+    assert (project / "slides" / "a.md").read_text(encoding="utf-8") == bad
+    assert "## 元の資料との照合\n\n### slides/a.md (スライド)\n" in out
+    assert "試験運用の担当は佐藤さんです。 → 対応する行に 佐藤さん が無い" in out
+
+
+@needs_binary
+def test_apply_with_missing_source_still_applies(
+    project: Path, capsys: pytest.CaptureFixture[str]
+):
+    (project / "patch.txt").write_text(
+        add_file_patch("docs/a.md", GOOD), encoding="utf-8"
+    )
+    assert check.main(["-f", "patch.txt", "--source", "docs/無い.md"]) == 0
+    out = capsys.readouterr().out
+    assert (project / "docs" / "a.md").is_file()
+    assert "- 資料を読めません (パスを確かめる): `docs/無い.md`" in out
+
+
+def test_skill_covers_writing_new_documents():
+    body = skill_body()
+    for words in [
+        "**新しく書く**",
+        "### 新しく書くとき",
+        "**資料に無いことを足さない**",
+        "**スライドは要点だけ**",
+        'check.py --source "docs/議事録_1120.md"\n',
+        "## 元の資料との照合",
+        "**スライドに載せていない値**",
+    ]:
+        assert words in body, words
+    meta, _ = ctx.parse_frontmatter(ctx.read_text(SKILL / "SKILL.md"))
+    assert "新しく書く" in meta["description"]
+
+
+def test_marp_slides_follow_compress_doc():
+    _, body = ctx.parse_frontmatter(
+        ctx.read_text(SKILL.parent / "marp-slides" / "SKILL.md")
+    )
+    assert "compress-doc スキル" in body
+    assert "${SKILLS_DIR}/compress-doc/check.py --source" in body

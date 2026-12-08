@@ -4,6 +4,7 @@
     ... | python check.py              # 標準入力のパッチを適用 (PowerShell のヒアストリングを渡す)
     python check.py -f patch.txt       # ファイルから
     python check.py --compare 元.md 新.md  # 2 つのファイルを比べるだけ (パッチは使わない)
+    ... | python check.py --source 議事録.md  # 資料から新しく書いた文書・スライドを資料と比べる
 
 パッチの適用は、となりの apply-patch スキルの apply.py にそのまま任せる。
 適用の前後でパッチが触ったファイルの内容を比べ、次を表示する:
@@ -18,6 +19,12 @@
   1 か所も並んで書かれていないもの
 
 どれも、LLM が意図して削ったものか、落としてはいけない情報かを見直すための手がかり。
+
+--source を付けると、パッチの前の内容ではなく、指定した資料 (議事録・仕様・メモなど) と比べる
+(資料をもとに文書を新しく書いた・書き足したとき)。書いたファイルが Marp のスライド
+(`marp: true`) なら、スライドは要点だけを載せるものなので、確かめる項目を絞る:
+載せていない数値・名前の一覧と、載せた行の値・言葉の誤り (否定が消えた、値が入れ替わった、
+以上・以下が逆になった、別名の組の片方だけが残った) だけを出す。
 
 パッチの後ろ (`*** End Patch` の次の行から) に `*** Begin Map` 〜 `*** End Map` で、
 圧縮で行った言い換えの申告 (JSON) を付けられる:
@@ -48,6 +55,7 @@ HERE = Path(__file__).resolve().parent
 APPLY_PY = HERE.parent / "apply-patch" / "apply.py"
 
 SHOW_LIMIT = 20  # 種類ごとに表示する消えた語の数
+NOT_FOUND = "対応する行が見つからない"  # 要確認の文の理由 (対応する行そのものが無い)
 
 # ---------------------------------------------------------------------------
 # 重要語の取り出し
@@ -274,7 +282,7 @@ MARKER_GROUPS = [
     (
         "条件",
         re.compile(
-            r"場合|とき[はに、]|際[はに、]|(?<![0-9同])(?<![0-9] )時[はのに]|前に|(?<!最)後に"
+            r"場合|とき[はに、]|際[はに、]|(?<![0-9同])(?<![0-9] )時[はのに]|(?<![名午以])前(?:に|$|(?=[)）]))|(?<![最午今])後(?:に|$|(?=[)）]))"
             r"|以上(?!の)|以下(?!の)|未満|以前|以降|超え"
             r"|(?<![もあ])たら(?![すしさせ])|なら(?![なずびでれ])"
         ),
@@ -338,6 +346,9 @@ STOP_TOKENS = frozenset(
 # 元の節の内容の語のうち、この割合以上 (かつ 2 語以上) が 1 つの行 (と見出し・親の行) にあれば
 # 対応とみなす。語が 2 つしかない節は、2 つともそろう必要がある
 COVERAGE = 0.5
+# スライドは短い行に言い換えるので、一部の語 (「招待状」) が重なるだけの別の事実の行と
+# 取り違えやすい。資料の節の語の、この割合以上がそろう行だけを対応とみなす
+BRIEF_COVERAGE = 0.75
 MIN_MATCH = 2
 MIN_TOKENS = 2  # 内容がこれより少ない文は見ない
 MIN_CLAUSE_TOKENS = 2  # 内容がこれより少ない節は、次の節とつなげて 1 つの節にする
@@ -432,10 +443,19 @@ def content_tokens(text: str) -> set[str]:
     """
     tokens = set()
     text = READER_PHRASE_RE.sub("", text)
-    for run in CJK_RUN_RE.findall(text):
+    for m in CJK_RUN_RE.finditer(text):
+        run = m.group()
         if run[0] >= "ァ" and run[0] <= "ヺ":
             tokens.add(katakana_stem(run))
             continue
+        if (
+            len(run) >= 2
+            and run[0] in UNIT_KANJI
+            and text[m.start() - 1 : m.start()].isdigit()
+        ):
+            run = run[
+                1:
+            ]  # 「15分程度」「3日以内」の単位は数値の側 (「分程」「日以」を語にしない)
         if len(run) >= 3 and run[-1] in SUFFIX_KANJI:
             run = run[
                 :-1
@@ -448,12 +468,17 @@ def content_tokens(text: str) -> set[str]:
     return tokens - STOP_TOKENS
 
 
+# Marp のディレクティブ (`<!-- _class: table -->`)。スライドの見た目の指定で、内容ではない
+DIRECTIVE_RE = re.compile(r"^[ \t]*<!--[ \t]*_?[A-Za-z]+[ \t]*:[^\n]*?-->[ \t]*$", re.M)
+
+
 def plain_lines(text: str) -> list[str]:
     """コードブロックと URL を除き、インラインコードの囲みを外した行
 
     段落を折り返した行と、箇条書きの続きの行は、前の行につなげて 1 行にする。
     """
     text = FENCE_RE.sub("\n", normalize(text))
+    text = DIRECTIVE_RE.sub("", text)
     text = INLINE_CODE_RE.sub(lambda m: m.group(2), text)
     lines: list[str] = []
     for line in URL_RE.sub(" ", text).split("\n"):
@@ -507,11 +532,14 @@ def clauses(sentence: str) -> list[str]:
     return result
 
 
-def critical_sentences(text: str) -> list[tuple[str, list[tuple[str, set[str]]]]]:
+def critical_sentences(
+    text: str, names: bool = False
+) -> list[tuple[str, list[tuple[str, set[str]]]]]:
     """確かめる文と、確かめる節 (重複は 1 つ)
 
     否定・条件・例外・確かさなどの言葉か、数値を含む節を確かめる
     (人の名前は、言葉の種類か数値と同じ節にあるときに、対応する行にあるかを見る)。
+    names なら、人や組織の名前だけを含む節 (「担当は佐藤さん」) も確かめる。
     """
     seen: dict[str, list[tuple[str, set[str]]]] = {}
     for line in plain_lines(text):
@@ -523,7 +551,11 @@ def critical_sentences(text: str) -> list[tuple[str, list[tuple[str, set[str]]]]
             if part in seen or len(content_tokens(part)) < MIN_TOKENS:
                 continue
             found = [(c, marker_groups(c)) for c in clauses(part)]
-            found = [(c, g) for c, g in found if g or number_keys(c)]
+            found = [
+                (c, g)
+                for c, g in found
+                if g or number_keys(c) or (names and NAME_RE.search(c))
+            ]
             if found:
                 seen[part] = found
     return list(seen.items())
@@ -621,6 +653,8 @@ class Unit:
     facts: set[str]  # 人名・数値
     directions: set[str]  # 範囲の向き (以上・以下)
     line: str  # その文がある行 (申告の「まとめた先」を探す)
+    own_facts: set[str]  # その行だけにある人名・数値 (見出しの「(4台)」などを除く)
+    own_tokens: set[str]  # その行だけにある内容の語
 
 
 def make_units(new: str) -> list[Unit]:
@@ -631,9 +665,21 @@ def make_units(new: str) -> list[Unit]:
             fact_keys(local),
             directions(local),
             compact(line),
+            fact_keys(LIST_NUMBER_RE.sub("", line)),
+            content_tokens(line),
         )
         for content, local, line in context_units(new)
     ]
+
+
+def value_reason(reason: str) -> bool:
+    """lacking の理由が、数値・名前が無いことか (言葉の種類・範囲の向きではない)"""
+    return not reason.startswith("「") and not reason.endswith("が逆")
+
+
+def long_tokens(tokens: set[str]) -> set[str]:
+    """2 文字以上の語 (無ければそのまま)。スライドの短い行は、漢字 1 文字の重なりで対応させない"""
+    return {t for t in tokens if len(t) >= 2} or tokens
 
 
 def reversed_direction(wanted: set[str], found: set[str]) -> bool:
@@ -674,48 +720,85 @@ def at_line(where: str, reason: str) -> str:
     return f"{where}に {reason}"
 
 
-def match_clause(clause: str, groups: set[str], units: list[Unit]) -> str | None:
+# 行の重なり (数値と名前を除いた内容の重なり, 同じ数値・名前の数, 内容全体の重なり)
+Overlap = tuple[float, int, float]
+
+
+def match_clause(
+    clause: str,
+    groups: set[str],
+    units: list[Unit],
+    brief: bool = False,
+    claimed: dict[int, Overlap] | None = None,
+    ok_out: dict[int, Overlap] | None = None,
+) -> str | None:
     """節に対応する行があれば None、無ければ理由
 
     内容の語が半分以上重なる行のうち、言葉の種類・数値・名前・範囲の向きがそろう行を探す。
     ただし、数値と名前を除いた内容の語がもっと重なる行が別にあり、そちらには元の文と
     違う数値・名前があるなら、値が別の対象と入れ替わったとみて、その理由を返す
     (担当者・期限の入れ替えを見つける)。
+    brief (スライド) なら、数値・名前は載せなくてよいので、無いだけの行はそろう行とみなし、
+    その行自体に同じ種類の別の値がある行 (入れ替わり) だけを足りない行とする。また、claimed の行
+    (ほかの文とそろう行と、その重なり) は、この節よりほかの文とよく重なるなら、言葉の種類・範囲の
+    向きが違っても、この節の行とはみなさない (資料の「±5℃以内」と「±5℃を超えたら止める」のうち、
+    後の文だけを載せた行など)。ok_out には、そろう行の番号と重なりを入れる。
     """
     tokens = content_tokens(clause)
     if not tokens:
         return None
     core = core_tokens(clause, tokens)
+    if brief:
+        tokens, core = long_tokens(tokens), long_tokens(core)
     facts, dirs, ranged = fact_keys(clause), directions(clause), has_range(clause)
-    ok_core = -1.0  # そろう行の、数値と名前を除いた内容の重なり
-    swapped_core = -1.0  # 元の文と違う数値・名前がある行の、同じ重なり
+    no_line: Overlap = (-1.0, -1, -1.0)
+    ok_core = no_line  # そろう行の重なり
+    swapped_core = no_line  # 元の文と違う数値・名前がある行の重なり
+    need = BRIEF_COVERAGE if brief else COVERAGE
     worst: tuple[float, int, float] = (-1.0, -1, -1.0)
     worst_reason = ""
-    for unit in units:
+    for index, unit in enumerate(units):
         matched = len(tokens & unit.tokens)
         cover = matched / len(tokens)
         core_matched = len(core & unit.tokens)
         core_cover = core_matched / len(core)
-        full_ok = cover >= COVERAGE and matched >= min(MIN_MATCH, len(tokens))
-        core_ok = core_cover >= COVERAGE and core_matched >= min(MIN_MATCH, len(core))
+        full_ok = cover >= need and matched >= min(MIN_MATCH, len(tokens))
+        core_ok = core_cover >= need and core_matched >= min(MIN_MATCH, len(core))
+        overlap = (core_cover, len(facts & unit.facts), cover)
         if not (full_ok or core_ok):
             continue
+        if brief and not tokens & unit.own_tokens:
+            continue  # 表紙のタイトルなど、見出しの語だけで重なる行は対応とみなさない
         reason = lacking(
             groups, dirs, ranged, facts, unit.groups, unit.directions, unit.facts
         )
+        unit_facts = unit.own_facts if brief else unit.facts
+        if brief and reason and value_reason(reason):
+            if not conflicting(facts, unit_facts):
+                reason = None  # 値を載せていないだけ
         if reason is None:
-            ok_core = max(ok_core, core_cover)
+            ok_core = max(ok_core, overlap)
+            # 行そのもの (見出し・表紙のタイトルではなく) と 2 語以上重なる行だけを取る
+            if ok_out is not None and len(tokens & unit.own_tokens) >= MIN_MATCH:
+                ok_out[index] = max(ok_out.get(index, no_line), overlap)
+            continue
+        if (
+            claimed
+            and index in claimed
+            and claimed[index] >= overlap
+            and not value_reason(reason)
+        ):
             continue
         # 入れ替わりとみなすのは、2 文字以上の語が 2 つ以上重なる行だけ (漢字 1 文字は弱い)
         strong = sum(len(t) >= 2 for t in core & unit.tokens)
-        if core_ok and strong >= 2 and conflicting(facts, unit.facts):
-            swapped_core = max(swapped_core, core_cover)
+        if core_ok and strong >= 2 and conflicting(facts, unit_facts):
+            swapped_core = max(swapped_core, overlap)
         rank = (core_cover if core_ok else 0.0, len(facts & unit.facts), cover)
         if rank > worst:
             worst, worst_reason = rank, at_line("対応する行", reason)
-    if ok_core >= 0 and ok_core >= swapped_core:
+    if ok_core > no_line and ok_core >= swapped_core:
         return None
-    return worst_reason or "対応する行が見つからない"
+    return worst_reason or NOT_FOUND
 
 
 def match_merged(
@@ -753,30 +836,88 @@ def match_merged(
     return ""
 
 
+def match_topic(
+    sentence: str, found: list[tuple[str, set[str]]], units: list[Unit]
+) -> str | None:
+    """スライドで、確かめる節に対応する行が無いとき、文のほかの節 (主題) で行を探す
+
+    「スマホからの打刻は、確認が終わるまで使えません」が「スマホからの打刻はできる」に
+    なった、のように、短い行に主題だけが残って否定・確かさの言葉が消えたものを見つける。
+    主題の節の語がすべて (見出しではなく) その行にある行に、文の言葉の種類・範囲の向きが無ければ理由を返す
+    (数値と名前は、入れ替わったときだけ)。そろう行が無ければ NOT_FOUND。
+    確かめる節も主題として使う (「不在のときは、保全課に連絡」の「保全課に連絡」だけが残った行)。
+    """
+    groups = set().union(*(g for _, g in found))
+    dirs = set().union(*(directions(c) for c, _ in found))
+    ranged = any(has_range(c) for c, _ in found)
+    facts = set().union(*(fact_keys(c) for c, _ in found))
+    worst = None
+    for topic in clauses(sentence):
+        tokens = long_tokens(content_tokens(topic))
+        if len(tokens) < MIN_MATCH:
+            continue
+        for unit in units:
+            if not tokens <= unit.own_tokens:
+                continue
+            reason = lacking(
+                groups, dirs, ranged, set(), unit.groups, unit.directions, set()
+            )
+            if reason is None and conflicting(facts, unit.own_facts):
+                reason = f"{', '.join(sorted(facts - unit.own_facts))} が無い"
+            if reason is None:
+                return None
+            worst = worst or at_line("対応する行", reason)
+    return worst or NOT_FOUND
+
+
 def unmatched_sentences(
     old: str,
     new: str,
     same: list[tuple[str, str]] | None = None,
     merged: list[tuple[str, str]] | None = None,
+    brief: bool = False,
 ) -> list[tuple[str, str]]:
     """元の文書の要確認の文のうち、圧縮後に対応する行が無いもの (文, 理由)
 
     否定・条件などの言葉を含む節ごとに、内容の半分以上と同じ種類の言葉がそろった行
     (見出し・表の列名・親の箇条書きを含む) を探す。same (認めた言い換え) は、元の文を
     言い換えてから探す。merged (まとめた文) は、見つからなかった文をまとめた先の行と比べる。
+    brief (資料から作ったスライド) なら、名前だけの節も確かめ、値を載せていないだけの行は
+    そろう行とみなし、対応する行が無い文は主題の節で行を探す (match_topic)。
     """
     units = make_units(new)
-    result = []
-    for sentence, found in critical_sentences(old):
+    sentences = []
+    for sentence, found in critical_sentences(old, names=brief):
         if same:
             replaced = substitute(sentence, same)
             if replaced != sentence:
-                found = [f for _, fs in critical_sentences(replaced) for f in fs]
+                found = [
+                    f for _, fs in critical_sentences(replaced, names=brief) for f in fs
+                ]
+        sentences.append((sentence, found))
+    # スライドでは、どの文とそろう行かを先に調べる (ほかの文の行と取り違えない)
+    owners: dict[int, list[tuple[int, Overlap]]] = {}
+    if brief:
+        for number, (_, found) in enumerate(sentences):
+            ok: dict[int, Overlap] = {}
+            for clause, groups in found:
+                match_clause(clause, groups, units, brief, ok_out=ok)
+            for index, overlap in ok.items():
+                owners.setdefault(index, []).append((number, overlap))
+    result = []
+    for number, (sentence, found) in enumerate(sentences):
+        claimed = {
+            index: max(o for n, o in who if n != number)
+            for index, who in owners.items()
+            if any(n != number for n, _ in who)
+        }
         reason = None
         for clause, groups in found:
-            reason = match_clause(clause, groups, units)
+            reason = match_clause(clause, groups, units, brief, claimed)
             if reason:
                 break
+        if brief and reason == NOT_FOUND:
+            reason = match_topic(sentence, found, units)
         if reason and merged:
             merged_reason = match_merged(sentence, found, merged, units)
             if merged_reason != "":
@@ -842,6 +983,9 @@ def auto_pairs(old: str) -> list[tuple[str, str]]:
     return pairs
 
 
+BOTH_MISSING = "どちらも無い"
+
+
 def pair_problems(new: str, pairs: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
     """別名の組のうち、圧縮後に片方が無いか、1 か所も並んで書かれていないもの"""
     lines = [compact(line) for line in plain_lines(new)]
@@ -851,7 +995,7 @@ def pair_problems(new: str, pairs: list[tuple[str, str]]) -> list[tuple[str, str
     for name, ident in pairs:
         n, i = compact(name), compact(ident)
         if n not in whole and i not in whole:
-            problems.append((name, ident, "どちらも無い"))
+            problems.append((name, ident, BOTH_MISSING))
         elif n not in whole:
             problems.append((name, ident, f"「{name}」が無い"))
         elif i not in whole:
@@ -1091,18 +1235,59 @@ def show(value: str) -> str:
     return f"`{first}`" if "`" not in first else first
 
 
+FRONT_MATTER_RE = re.compile(
+    r"\A\ufeff?---[ \t]*\n(.*?)\n(?:---|\.\.\.)[ \t]*$", re.M | re.S
+)
+MARP_RE = re.compile(r"^marp[ \t]*:[ \t]*true[ \t]*$", re.M | re.I)
+
+
+def is_slides(text: str) -> bool:
+    """Marp のスライド (先頭のフロントマターに `marp: true`) か"""
+    m = FRONT_MATTER_RE.match(normalize(text))
+    return bool(m and MARP_RE.search(m.group(1)))
+
+
+# 照合の種類: 圧縮 (前後の比較)・資料から書いた文書・資料から作ったスライド
+COMPRESS, SOURCE, SLIDES = "compress", "source", "slides"
+# スライドで確かめる重要語 (説明の文・語は載せなくてよいので、値だけを見る)
+SLIDE_CATEGORIES = ("numbers", "names")
+
+
+def check_kind(old: str, new: str, from_source: bool) -> str:
+    """資料と比べるときは、資料ではないスライドなら SLIDES (確かめる項目を絞る)"""
+    if is_slides(new) and not is_slides(old):
+        return SLIDES
+    return SOURCE if from_source else COMPRESS
+
+
 def report(
-    path: str, old: str, new: str, declarations: Declarations | None = None
+    path: str,
+    old: str,
+    new: str,
+    declarations: Declarations | None = None,
+    kind: str = COMPRESS,
 ) -> str:
-    """1 ファイル分の圧縮の結果 (declarations は LLM が申告した言い換え)"""
+    """1 ファイル分の圧縮の結果 (declarations は LLM が申告した言い換え)
+
+    kind が SOURCE・SLIDES なら、old は資料 (議事録・仕様など) で、new はそれをもとに書いた文書。
+    SLIDES では、載せていない数値・名前と、載せた行の誤りだけを出す
+    (資料の説明の文がスライドに無いのは、要点だけを載せた結果なので出さない)。
+    """
     before, after = count_chars(old), count_chars(new)
     ratio = f"{after / before:.0%}" if before else "-"
-    lines = [
-        f"### {path}",
-        "",
-        f"- 文字数: {before:,} → {after:,} (元の {ratio}、{before - after:,} 字減)",
-        f"- 行数 (空行を除く): {count_lines(old):,} → {count_lines(new):,}",
-    ]
+    if kind == COMPRESS:
+        lines = [
+            f"### {path}",
+            "",
+            f"- 文字数: {before:,} → {after:,} (元の {ratio}、{before - after:,} 字減)",
+            f"- 行数 (空行を除く): {count_lines(old):,} → {count_lines(new):,}",
+        ]
+    else:
+        lines = [
+            f"### {path}" + (" (スライド)" if kind == SLIDES else ""),
+            "",
+            f"- 文字数: 資料 {before:,} → {after:,} (資料の {ratio})",
+        ]
     pairs = auto_pairs(old)
     reviewed = (
         review_declarations(declarations, old, new, pairs)
@@ -1115,11 +1300,21 @@ def report(
     else:
         old_for_keys = old
     lost = missing_keys(old_for_keys, new)
+    if kind == SLIDES:
+        lost = {k: v for k, v in lost.items() if k in SLIDE_CATEGORIES}
+    lost_title, lost_note = {
+        COMPRESS: ("消えた重要語", "元の文書にあって、圧縮後に無いもの"),
+        SOURCE: ("資料にあって文書に無い重要語", "書き漏らしか、意図して省いたもの"),
+        SLIDES: (
+            "スライドに載せていない値",
+            "資料の数値・人や組織の名前。載せなかったなら説明に書く",
+        ),
+    }[kind]
     if not lost:
-        lines.append("- 消えた重要語: なし")
+        lines.append(f"- {lost_title}: なし")
     else:
         total = sum(len(v) for v in lost.values())
-        lines.append(f"- 消えた重要語 (元の文書にあって、圧縮後に無いもの): {total} 件")
+        lines.append(f"- {lost_title} ({lost_note}): {total} 件")
         for attr, label in CATEGORIES:
             keys = lost.get(attr)
             if not keys:
@@ -1129,14 +1324,23 @@ def report(
                 f" ほか {len(keys) - SHOW_LIMIT} 件" if len(keys) > SHOW_LIMIT else ""
             )
             lines.append(f"  - {label}: {shown}{more}")
-    unmatched = unmatched_sentences(old, new, reviewed.same, reviewed.merged)
+    unmatched = unmatched_sentences(
+        old, new, reviewed.same, reviewed.merged, brief=kind == SLIDES
+    )
+    if kind == SLIDES:
+        unmatched = [(s, r) for s, r in unmatched if r != NOT_FOUND]
+    unmatched_note = {
+        COMPRESS: "否定・条件・例外・確かさなどの言葉か数値を含む元の文で、"
+        "圧縮後に対応する行が見つからないもの",
+        SOURCE: "否定・条件・例外・確かさなどの言葉か数値を含む資料の文で、"
+        "文書に対応する行が見つからないもの",
+        SLIDES: "資料の文に対応するスライドの行で、否定・条件・確かさなどの言葉か"
+        "数値・名前が違うもの",
+    }[kind]
     if not unmatched:
         lines.append("- 要確認の文: なし")
     else:
-        lines.append(
-            "- 要確認の文 (否定・条件・例外・確かさなどの言葉か数値を含む元の文で、"
-            f"圧縮後に対応する行が見つからないもの): {len(unmatched)} 件"
-        )
+        lines.append(f"- 要確認の文 ({unmatched_note}): {len(unmatched)} 件")
         for sentence, reason in unmatched[:SHOW_LIMIT]:
             text = sentence if len(sentence) <= 80 else sentence[:80] + "…"
             lines.append(f"  - {text} → {reason}")
@@ -1144,6 +1348,10 @@ def report(
             lines.append(f"  - ほか {len(unmatched) - SHOW_LIMIT} 件")
     if pairs:
         broken = pair_problems(new, pairs)
+        if kind == SLIDES:  # スライドに載せなかった組は数えない
+            absent = {(n, i) for n, i, r in broken if r == BOTH_MISSING}
+            pairs = [p for p in pairs if p not in absent]
+            broken = [b for b in broken if b[2] != BOTH_MISSING]
         title = "- 別名の組 (名前と機番・型番・略称など、両方残すもの)"
         if not broken:
             lines.append(f"{title}: {len(pairs)} 組とも残っている")
@@ -1211,7 +1419,20 @@ def unused_section(declarations: Declarations | None) -> str:
     return "\n".join(["### 使えなかった申告", "", *(f"- {line}" for line in unused)])
 
 
-def apply_and_report(patch_text: str) -> int:
+def read_sources(paths: list[Path]) -> tuple[str | None, list[str]]:
+    """資料をつなげた内容と、読めなかった資料"""
+    texts, unreadable = [], []
+    for path in paths:
+        text = read_text(path)
+        if text is None:
+            unreadable.append(str(path))
+        else:
+            texts.append(text)
+    return ("\n\n".join(texts) if texts else None), unreadable
+
+
+def apply_and_report(patch_text: str, sources: list[Path] | None = None) -> int:
+    """パッチを適用し、圧縮の結果 (sources があれば、資料との照合) を出す"""
     patch_text, map_body = split_map(patch_text)
     declarations = read_declarations(map_body)
     apply = load_apply()
@@ -1230,18 +1451,35 @@ def apply_and_report(patch_text: str) -> int:
         os.unlink(tmp)
     sys.stdout.flush()
 
+    if sources:
+        source, unreadable = read_sources(sources)
+        title = "## 元の資料との照合"
+    else:
+        source, unreadable = None, []
+        title = "## 圧縮の確認"
     sections = []
+    if unreadable:
+        sections.append(
+            "- 資料を読めません (パスを確かめる): "
+            + ", ".join(f"`{p}`" for p in unreadable)
+        )
     for path in paths:
         old, new = before[path], read_text(Path(path))
-        if old is None or new is None or old == new:
-            continue  # 新しく作ったファイル・失敗したファイル・変わらなかったファイル
-        sections.append(report(path, old, new, declarations))
+        if new is None or old == new:
+            continue  # 失敗したファイル・変わらなかったファイル
+        if sources:
+            if source is None:
+                continue
+            kind = check_kind(source, new, from_source=True)
+            sections.append(report(path, source, new, declarations, kind))
+        elif old is not None:  # 新しく作ったファイルは、比べる元が無い
+            sections.append(report(path, old, new, declarations))
     if sections:
         unused = unused_section(declarations)
         if unused:
             sections.append(unused)
         print()
-        print("## 圧縮の確認")
+        print(title)
         print()
         print("\n\n".join(sections))
     return code
@@ -1268,6 +1506,12 @@ def main(argv: list[str] | None = None) -> int:
         help="パッチを使わず、2 つのファイルを比べる",
     )
     parser.add_argument(
+        "--source",
+        nargs="+",
+        metavar="FILE",
+        help="パッチの前の内容ではなく、この資料 (議事録・仕様など) と比べる",
+    )
+    parser.add_argument(
         "--map",
         metavar="JSON",
         help="--compare で使う、言い換えの申告 (JSON) のファイル",
@@ -1287,7 +1531,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("マップのファイルを読めません", file=sys.stderr)
                 return 2
             declarations = parse_map(map_body)
-        print(report(str(new_path), old, new, declarations))
+        kind = check_kind(old, new, from_source=False)
+        print(report(str(new_path), old, new, declarations, kind))
         unused = unused_section(declarations)
         if unused:
             print()
@@ -1299,7 +1544,7 @@ def main(argv: list[str] | None = None) -> int:
         patch_text = apply.decode_input(sys.stdin.buffer.read())
     else:
         patch_text = Path(args.file).read_text(encoding="utf-8-sig")
-    return apply_and_report(patch_text)
+    return apply_and_report(patch_text, [Path(p) for p in args.source or []])
 
 
 if __name__ == "__main__":
