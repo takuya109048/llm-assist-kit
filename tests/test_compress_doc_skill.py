@@ -403,6 +403,18 @@ def test_reason_names_the_missing_kind_or_value():
         ("保全システムに登録しないといけません", {"義務"}),  # 否定ではなく義務
         ("提出しなくてはなりません", {"義務"}),
         ("期限までに申請しなければならない", {"義務"}),
+        ("設備を止めるだけでなく、避難させる", set()),  # 「だけでなく」は限定ではない
+        ("検討の結果、2 月 10 日に開催することに決定", set()),  # 検討を終えて決まった
+        ("連絡が必要な場合は内線へ", {"条件"}),  # 「必要な場合」は義務ではない
+        (
+            "月 45 時間を超える残業は原則として認められません",
+            {"条件", "限定・例外", "否定・禁止"},
+        ),
+        ("新規の見込み客は最大 30 名まで", {"限定・例外"}),
+        ("招待客は約 150 名", {"おおよそ"}),
+        ("会場はほぼ合意", {"おおよそ"}),
+        ("退勤時にも打刻", {"条件"}),
+        ("同時に送る", set()),
     ],
 )
 def test_marker_groups(text: str, groups: set[str]):
@@ -664,6 +676,80 @@ def test_report_shows_broken_pairs():
     good = check.report("a.md", DEVICES, DEVICES)
     assert "3 組とも残っている" in good
     assert "別名の組" not in check.report("a.md", ORIGINAL, GOOD)
+
+
+def test_lost_range_is_flagged():
+    old = "10万円以上の購入は稟議が必要です。"
+    assert check.unmatched_sentences(old, "- 10万円の購入: 稟議が必要\n") == [
+        (old, "「以上・以下」などの範囲の言葉が無い")
+    ]
+    # 「まで」は期限の形にしても意味が残るので、消えても指摘しない
+    deadline = "翌月5日までに申請が必要です。"
+    assert check.unmatched_sentences(deadline, "- 申請期限: 翌月5日 (必要)\n") == []
+
+
+def test_swapped_owner_in_a_table_is_flagged():
+    old = (
+        "- 小林さん: 会場の見積もりを確認する (11月27日まで)\n"
+        "- 山本さん: 部品の納期を確認する (11月27日まで)\n"
+    )
+    table = "| 担当 | 内容 | 期限 |\n| --- | --- | --- |\n| {} | 会場の見積もりを確認する | 11月27日 |\n| {} | 部品の納期を確認する | 11月27日 |\n"
+    assert check.unmatched_sentences(old, table.format("小林さん", "山本さん")) == []
+    assert check.unmatched_sentences(old, table.format("山本さん", "小林さん")) == [
+        (
+            "小林さん: 会場の見積もりを確認する (11月27日まで)",
+            "対応する行に 小林さん が無い",
+        ),
+        (
+            "山本さん: 部品の納期を確認する (11月27日まで)",
+            "対応する行に 山本さん が無い",
+        ),
+    ]
+
+
+def test_swapped_code_and_message_is_flagged():
+    old = (
+        "E1002 のメッセージ「アカウントがロックされています」が出たときは、30分待つ。\n"
+    )
+    row = "| {} | アカウントがロックされています | 30分待つ |\n| {} | 認証に失敗しました | 確認する |\n"
+    head = "| コード | メッセージ | 対処 |\n| --- | --- | --- |\n"
+    assert check.unmatched_sentences(old, head + row.format("E1002", "E1001")) == []
+    assert check.unmatched_sentences(old, head + row.format("E1001", "E1002")) != []
+
+
+def test_identifier_digits_are_not_numbers():
+    assert check.number_keys("塗装ロボット (R-03)、2026-12-08") == {"2026", "12", "08"}
+    assert check.fact_keys("E1001 が出たとき") == {"E1001"}
+
+
+def test_heading_numbers_are_not_keys():
+    old = "## 議題1: 日程\n\n開催は2月10日。\n\n## 第2章 会場\n\n会場は本社。\n"
+    assert check.missing_keys(old, "- 開催: 2月10日\n- 会場: 本社\n") == {}
+
+
+def test_suffix_kanji_keeps_similar_words_apart():
+    old = "退勤時にも打刻が必要です。"
+    assert check.unmatched_sentences(old, "- 打刻: 出勤時と退勤時に必要\n") == []
+    assert check.unmatched_sentences(old, "- 打刻: 出勤時に必要\n") == [
+        (old, "対応する行が見つからない")
+    ]
+
+
+def test_plain_text_titles_are_not_joined():
+    """テキストの文書の「1. 見出し」「■ 見出し」の次の行は、見出しにつなげない"""
+    text = "1. 休業期間\n12月29日から休業。\n■ 連絡先\n内線 3300 へ。\n- 箇条書き\n  の続き\n"
+    assert [line for line in check.plain_lines(text) if line.strip()] == [
+        "1. 休業期間",
+        "12月29日から休業。",
+        "■ 連絡先",
+        "内線 3300 へ。",
+        "- 箇条書きの続き",
+    ]
+    # 「■ 見出し」は、その下の行の見出しとして読む
+    old = "休業前に、経費を精算する。\n"
+    assert (
+        check.unmatched_sentences(old, "■ 休業前に済ませること\n経費を精算。\n") == []
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -934,3 +1020,18 @@ def test_skill_example_of_merged_line_matches():
     body = skill_body()
     line = body.split("(例 `", 1)[1].split("`", 1)[0]
     assert line in DUP_NEW
+
+
+def test_skill_has_the_rules_found_in_testing():
+    """試験で見つかった落としやすいもの (件数・必要・おおよそ・別の数値の同じ決まり)"""
+    body = skill_body()
+    for words in [
+        "一覧の数 (「対象は次の4台」「3つのシステム」) も残す",
+        "「〜が必要」は体言止めにしても「必要」「必須」を残す",
+        "「約」「ほぼ」「おおむね」「程度」",
+        "「90日ごと」と「3か月に1回」",
+        "前の文を受けた条件",
+        "書くのは、言葉を大きく変えた言い換え・まとめだけ",
+        "`「以上・以下」などの範囲の言葉が無い`",
+    ]:
+        assert words in body, words
