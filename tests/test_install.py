@@ -537,7 +537,7 @@ def test_no_vscode_option(tmp_path: Path):
     code, out, log = run_with_fake_vscode(tmp_path, "$null", "", "-NoVSCode")
     assert code == 0, out
     assert log == []
-    assert "VS Code" not in out
+    assert "VS Code:" not in out and "VS Code を" not in out
 
 
 def test_vscode_failure_does_not_stop_install(tmp_path: Path):

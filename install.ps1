@@ -728,7 +728,7 @@ function Initialize-VSCode {
             $code = Find-VSCode
             if (-not $code) { throw 'VS Code を入れましたが見つかりません' }
             # 今のウィンドウでも code コマンドを使えるようにする (インストーラーはユーザーの PATH に足している)
-            $bin = Join-Path (Split-Path -Parent $code) 'bin'
+            $bin = [IO.Path]::Combine([IO.Path]::GetDirectoryName($code), 'bin')
             if (@(Split-PathList $env:Path | ForEach-Object { ConvertTo-PathKey $_ }) -notcontains (ConvertTo-PathKey $bin)) {
                 $env:Path = $bin + ';' + $env:Path
             }
