@@ -499,17 +499,16 @@ function Find-VSCode {
 }
 function Install-VSCode { $global:log += 'install'; %s }
 function Add-VSCodeContextMenu($CodeExe) { $global:log += "menu:$CodeExe"; @('フォルダ') }
-function Add-VSCodeTaskbarPin($CodeExe) { $global:log += "pin:$CodeExe"; '%s' }
 """
 
 
 def run_with_fake_vscode(
-    tmp_path: Path, found: str, install: str = "", *args: str, pin: str = "added"
+    tmp_path: Path, found: str, install: str = "", *args: str
 ) -> tuple[int, str, list[str]]:
     code, out = run_ps(
         any_shell(),
         FAKE_VSCODE
-        % (found, install, pin)
+        % (found, install)
         + f"$code = Invoke-Install -Python {ps_quote(sys.executable)} "
         f"-ProfilePath {ps_quote(str(tmp_path / 'profile.ps1'))} {' '.join(args)}\n"
         '$global:log | ForEach-Object { Write-Host "LOG:$_" }\n'
@@ -522,26 +521,17 @@ def run_with_fake_vscode(
 def test_installs_vscode_when_missing(tmp_path: Path):
     code, out, log = run_with_fake_vscode(tmp_path, "$null, 'C:\\VS\\Code.exe'")
     assert code == 0, out
-    assert log == ["install", "menu:C:\\VS\\Code.exe", "pin:C:\\VS\\Code.exe"]
+    assert log == ["install", "menu:C:\\VS\\Code.exe"]
     assert "VS Code を入れました" in out
-    assert "タスクバーにピン留めしました" in out
     assert "右クリックに「Code で開く」を足しました (フォルダ)" in out
     assert (tmp_path / "profile.ps1").exists()
 
 
 def test_existing_vscode_only_gets_context_menu(tmp_path: Path):
-    code, out, log = run_with_fake_vscode(tmp_path, "'C:\\VS\\Code.exe'", pin="pinned")
+    code, out, log = run_with_fake_vscode(tmp_path, "'C:\\VS\\Code.exe'")
     assert code == 0, out
-    assert log == ["menu:C:\\VS\\Code.exe", "pin:C:\\VS\\Code.exe"]
-    # 既にピン留めされていれば何も言わない
-    assert "ピン留め" not in out
-
-
-def test_taskbar_pin_failure_shows_how_to_pin(tmp_path: Path):
-    code, out, log = run_with_fake_vscode(tmp_path, "'C:\\VS\\Code.exe'", pin="failed")
-    assert code == 0, out
-    assert "タスクバーにピン留めできませんでした" in out
-    assert "「タスクバーにピン留めする」を選んでください" in out
+    assert log == ["menu:C:\\VS\\Code.exe"]
+    assert "VS Code を入れました" not in out
 
 
 def test_new_install_adds_desktop_shortcut():
@@ -551,25 +541,10 @@ def test_new_install_adds_desktop_shortcut():
     assert "desktopicon" in tasks and "!runcode" in tasks
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="ショートカットは Windows だけ")
-def test_taskbar_pinned_check(tmp_path: Path):
-    exe = make_code(tmp_path / "VS Code")
-    folder = tmp_path / "TaskBar"
-    folder.mkdir()
-    lnk = folder / "Visual Studio Code.lnk"
-    code, out = run_ps(
-        any_shell(),
-        f"$f = {ps_quote(str(folder))}; $e = {ps_quote(str(exe))}\n"
-        "Write-Host ('BEFORE:' + (Test-TaskbarPinned $e $f))\n"
-        f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({ps_quote(str(lnk))})\n"
-        "$s.TargetPath = $e; $s.Save()\n"
-        "Write-Host ('AFTER:' + (Test-TaskbarPinned $e $f))\n"
-        "Write-Host ('OTHER:' + (Test-TaskbarPinned 'C:\\other\\Code.exe' $f))",
-    )
-    assert code == 0, out
-    assert "BEFORE:False" in out
-    assert "AFTER:True" in out
-    assert "OTHER:False" in out
+def test_no_taskbar_pin_trick():
+    """タスクバーへのピン留めは非公開の仕組みでもうまく行かないので、試さない"""
+    text = SCRIPT.read_text(encoding="utf-8-sig")
+    assert "taskbarpin" not in text and "ピン留め" not in text
 
 
 def test_no_vscode_option(tmp_path: Path):
