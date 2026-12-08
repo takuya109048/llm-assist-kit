@@ -1419,19 +1419,19 @@ def unused_section(declarations: Declarations | None) -> str:
     return "\n".join(["### 使えなかった申告", "", *(f"- {line}" for line in unused)])
 
 
-def read_sources(paths: list[Path]) -> tuple[str | None, list[str]]:
-    """資料をつなげた内容と、読めなかった資料"""
+def read_sources(paths: list[str]) -> tuple[str | None, list[str]]:
+    """資料をつなげた内容と、読めなかった資料 (指定されたとおりの書き方で)"""
     texts, unreadable = [], []
     for path in paths:
-        text = read_text(path)
+        text = read_text(Path(path))
         if text is None:
-            unreadable.append(str(path))
+            unreadable.append(path)
         else:
             texts.append(text)
     return ("\n\n".join(texts) if texts else None), unreadable
 
 
-def apply_and_report(patch_text: str, sources: list[Path] | None = None) -> int:
+def apply_and_report(patch_text: str, sources: list[str] | None = None) -> int:
     """パッチを適用し、圧縮の結果 (sources があれば、資料との照合) を出す"""
     patch_text, map_body = split_map(patch_text)
     declarations = read_declarations(map_body)
@@ -1544,7 +1544,7 @@ def main(argv: list[str] | None = None) -> int:
         patch_text = apply.decode_input(sys.stdin.buffer.read())
     else:
         patch_text = Path(args.file).read_text(encoding="utf-8-sig")
-    return apply_and_report(patch_text, [Path(p) for p in args.source or []])
+    return apply_and_report(patch_text, args.source or [])
 
 
 if __name__ == "__main__":
