@@ -18,10 +18,21 @@
 
 ## セットアップ
 
-配布用の `llm-assist-kit-<版>.zip` を 1 か所に展開します。プロジェクトには何も置きません。
+1. 配布用の `llm-assist-kit-<版>.zip` を、好きな場所に展開します (例: `C:\tools\llm-assist-kit`)。
+   プロジェクトには何も置きません。
+2. エクスプローラーで展開した `llm-assist-kit` フォルダを開き、フォルダの中の空いている所を右クリックして
+   「ターミナルで開く」を選びます (Windows 10 では Shift を押しながら右クリックして
+   「PowerShell ウィンドウをここで開く」)。
+3. 開いたターミナルに次を入力して Enter を押します。
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+4. 終わったら、ターミナル (PowerShell) を開き直します。どのフォルダからでも `ctx` などの関数が使えます。
 
 ```
-C:\tools\llm-assist-kit\      ← キット (例)
+C:\tools\llm-assist-kit\      ← キット (例。好きな場所でよい)
 ├── ctx.py
 └── skills\                    ← スキル (どのプロジェクトでも使う)
     ├── apply-patch\SKILL.md, apply.py, apply_patch.zip
@@ -34,13 +45,7 @@ my-project\                    ← 対象プロジェクト
 └── src\ ...
 ```
 
-キットのフォルダで次を 1 回実行すると、Python の用意と PATH の設定をしたうえで、PowerShell のプロファイルに
-`ctx` などの関数が登録され、どのフォルダからでも使えます。
-
-```powershell
-cd C:\tools\llm-assist-kit
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
+`install.ps1` は、Python の用意と PATH の設定をしたうえで、PowerShell のプロファイルに `ctx` などの関数を登録します。
 
 - Python 3.11 以上を探し (py ランチャー、PATH の `python`、`%LOCALAPPDATA%\Programs\Python` など)、
   無ければ python.org の公式インストーラーで現在のユーザーだけに入れる (管理者の権限は不要。既定は 3.13 の最新。
@@ -51,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 - `-ExecutionPolicy Bypass` は、ダウンロードした zip から展開したスクリプトを実行するため (この実行だけ)
 - 登録先: Windows PowerShell 5.1 と PowerShell 7 の両方のプロファイル (`$PROFILE.CurrentUserAllHosts`)
 - 書き換えるのはプロファイルの `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけ。
-  何度実行しても同じ。キットのフォルダを移したら、もう一度実行する
+  何度実行しても同じ。キットのフォルダを移したら、移した先のフォルダで手順 2・3 をもう一度行う
 - 実行ポリシーが `Restricted` だとプロファイルが読み込まれない。そのときは注意と、直すコマンドを表示する
   (`-SetExecutionPolicy` を付けると、現在のユーザーだけ `RemoteSigned` にもできる)
 - 同じフォルダの別のプロファイル (`Microsoft.PowerShell_profile.ps1`・`Microsoft.VSCode_profile.ps1`) に

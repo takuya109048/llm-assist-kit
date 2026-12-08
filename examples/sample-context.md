@@ -938,7 +938,7 @@ slidepptx "<スライドのパス>"
   既にある画像は上書きされないので、同じ名前の画像を置けば差し替えられます。
 - VS Code のプレビューで `theme: kit-slides` が「not recognized」と警告されるときは、`slideinit` を実行し、
   VS Code のウィンドウの再読み込みを案内してください。
-- `slidepdf` などの関数が見つからないと言われたら、キットのフォルダで `powershell -ExecutionPolicy Bypass -File .\install.ps1` を実行して
+- `slidepdf` などの関数が見つからないと言われたら、キットのフォルダを右クリックして「ターミナルで開く」を選び、`powershell -ExecutionPolicy Bypass -File .\install.ps1` を実行して
   PowerShell を開き直すよう案内してください。関数を使わない場合は
   `python C:/tools/llm-assist-kit/ctx.py run -- python C:/tools/llm-assist-kit/skills/marp-slides/build.py "<スライドのパス>"` (PowerPoint は末尾に `--pptx`) でも書き出せます。
 - Marp CLI は同梱の `marp.zip` の単体版を使うので、Node.js は不要です (Windows)。
