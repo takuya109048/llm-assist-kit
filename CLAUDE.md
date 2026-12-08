@@ -17,6 +17,8 @@ poetry、conda は使わないでください。ロックファイルはあり�
   置く。スキルのスクリプトも標準ライブラリだけを使う。`SKILL.md` では、パスを
   `${SKILL_DIR}/...` (ほかのスキルのファイルは `${SKILLS_DIR}/<名前>/...`)、実行コマンドを
   `python ${CTX} run -- ...` と書く。
+- 人が読む説明は、キット全体の概要・セットアップ・ctx の使い方をいちばん上の `README.md` に、
+  各スキルの使い方を `skills/<name>/README.md` に書く (LLM への指示は `SKILL.md`)。
 - `skills/apply-patch/apply_patch.zip` にはビルド済みの codex-rs `apply_patch` バイナリが
   入っている。手で編集せず、`python tools/build_apply_patch.py` で再ビルドすること
   (rustup、git、mingw-w64 が必要)。`.build/` と `skills/apply-patch/.bin/` はコミットしない。
