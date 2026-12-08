@@ -17,6 +17,7 @@ llm-assist-kit の初期設定: Python と VS Code を用意して PATH を通�
 4. VS Code が無ければ (Windows のみ) 公式のインストーラー (署名を確かめる) を現在のユーザーだけに入れる。
    エクスプローラーの右クリックに「Code で開く」(ファイル・フォルダ)、ファイルの関連付け、PATH への追加
    (ターミナルで code . と打てる) も有効にする。既に入っていれば、右クリックの「Code で開く」が無いときだけ足す。
+   入っているかは「アプリと機能」への登録で判断する (アンインストール後に残ったフォルダは数えない)。
 5. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
    `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけを書き換えて関数を登録する
    (何度実行しても同じ。キットを移したら再実行)。同じフォルダの別のプロファイル
@@ -625,21 +626,82 @@ function Find-Profiles {
 # VS Code (Windows、現在のユーザーだけ)。エクスプローラーの右クリックに「Code で開く」を付ける
 # ---------------------------------------------------------------------------
 
-function Find-VSCode {
-    # Code.exe のパス。無ければ $null
-    $candidates = New-Object System.Collections.Generic.List[string]
-    if ($env:LOCALAPPDATA) { $candidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe')) }
-    if ($env:ProgramFiles) { $candidates.Add((Join-Path $env:ProgramFiles 'Microsoft VS Code\Code.exe')) }
-    $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    if ($x86) { $candidates.Add((Join-Path $x86 'Microsoft VS Code\Code.exe')) }
-    # PATH の code (…\Microsoft VS Code\bin\code.cmd) から本体をたどる
-    foreach ($cmd in @(Get-Command code -CommandType Application -All -ErrorAction SilentlyContinue)) {
-        $candidates.Add((Join-Path (Split-Path -Parent (Split-Path -Parent $cmd.Path)) 'Code.exe'))
+function Get-VSCodeUninstallEntries {
+    # 「アプリと機能」に登録されたアプリ (アンインストール情報) のうち、名前が VS Code らしいもの。
+    # 現在のユーザーとコンピューター全体の両方、64 ビットと 32 ビットの両方を見る
+    $found = New-Object System.Collections.Generic.List[object]
+    if (-not $OnWindows) { return $found.ToArray() }
+    $path = 'Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryHive]::LocalMachine)) {
+        foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+            try {
+                $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+                $uninstall = $base.OpenSubKey($path)
+            } catch {
+                continue
+            }
+            if (-not $uninstall) { continue }
+            try {
+                foreach ($name in $uninstall.GetSubKeyNames()) {
+                    $app = $uninstall.OpenSubKey($name)
+                    if (-not $app) { continue }
+                    try {
+                        $displayName = [string]$app.GetValue('DisplayName')
+                        if ($displayName -like '*Visual Studio Code*') {
+                            $found.Add([pscustomobject]@{
+                                    DisplayName     = $displayName
+                                    InstallLocation = [string]$app.GetValue('InstallLocation')
+                                    DisplayIcon     = [string]$app.GetValue('DisplayIcon')
+                                })
+                        }
+                    } finally {
+                        $app.Close()
+                    }
+                }
+            } finally {
+                $uninstall.Close()
+            }
+        }
     }
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
+    return $found.ToArray()
+}
+
+function Get-CommandExe([string]$Command) {
+    # 右クリックの項目のコマンド ("C:\...\Code.exe" "%1") や DisplayIcon ("C:\...\Code.exe",0) から実行ファイルを取り出す
+    if (-not $Command) { return $null }
+    $m = [regex]::Match($Command, '^\s*"([^"]+)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return (($Command.Trim() -split '\s+')[0] -replace ',\d+$', '')
+}
+
+function Find-VSCode {
+    # 入っている VS Code の Code.exe のパス。無ければ $null。
+    # アンインストールしてもフォルダ (Code.exe を含む) が残ることがあるので、フォルダだけでは判断せず、
+    # 「アプリと機能」に登録されていて、そこに書かれた Code.exe があるものだけを入っているとみなす
+    foreach ($e in @(Get-VSCodeUninstallEntries)) {
+        # 安定版だけ (Insiders は別のアプリ)。現在のユーザー用は名前の後に (User) が付く
+        if ($e.DisplayName -notmatch '^Microsoft Visual Studio Code( \(User\))?$') { continue }
+        $candidates = @()
+        if ($e.InstallLocation) { $candidates += [IO.Path]::Combine($e.InstallLocation, 'Code.exe') }
+        $icon = Get-CommandExe $e.DisplayIcon
+        if ($icon) { $candidates += $icon }
+        foreach ($c in $candidates) {
+            if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
+        }
     }
     return $null
+}
+
+function Get-ContextMenuCommand([string]$Key) {
+    # 右クリックの項目 (HKEY_CLASSES_ROOT の下) のコマンド。無ければ $null
+    if (-not $OnWindows) { return $null }
+    $k = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey("$Key\command")
+    if (-not $k) { return $null }
+    try {
+        return [string]$k.GetValue('')
+    } finally {
+        $k.Close()
+    }
 }
 
 function Get-VSCodeInstallerUrl {
@@ -681,7 +743,8 @@ function Install-VSCode {
 
 function Add-VSCodeContextMenu {
     # エクスプローラーの右クリックに「Code で開く」を足す (VS Code のインストーラーと同じ場所・同じ名前)。
-    # 既にあるもの (インストーラーが足したもの) は変えない。足したものの説明を返す
+    # 既にあって、その Code.exe があるもの (インストーラーが足したもの) は変えない。
+    # アンインストールのあとに残った、無い Code.exe を指す項目は書き直す。足したものの説明を返す
     param(
         [string]$CodeExe,
         [string]$ClassesKey = 'Software\Classes',  # HKEY_CURRENT_USER の下
@@ -695,11 +758,8 @@ function Add-VSCodeContextMenu {
     $added = New-Object System.Collections.Generic.List[string]
     foreach ($e in $entries) {
         if (-not $Force) {
-            $existing = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey($e.Key)
-            if ($existing) {
-                $existing.Close()
-                continue
-            }
+            $exe = Get-CommandExe (Get-ContextMenuCommand $e.Key)
+            if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
         }
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$ClassesKey\$($e.Key)")
         try {
