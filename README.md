@@ -136,7 +136,7 @@ LLM に「AGENTS.md を更新して」と頼んだとき、中身を貼り直さ
 | スキル | 内容 |
 | --- | --- |
 | [`apply-patch`](skills/apply-patch/SKILL.md) | LLM が出したパッチで、ファイルの修正・新規作成・削除・移動をまとめて行う (下記) |
-| [`marp-slides`](skills/marp-slides/SKILL.md) | Marp でスライドを作り、PDF / HTML / PPTX に書き出す (表紙 + ヘッダー/フッター付きの決まった形。下記) |
+| [`compress-doc`](skills/compress-doc/SKILL.md) | 長い文書を、情報を落とさずに要点が見える形 (箇条書き・表) へ圧縮して置き換える (下記) |
 | [`marp-slides`](skills/marp-slides/SKILL.md) | Marp でスライドを作り、PDF / HTML / PPTX に書き出す (表紙 + ヘッダー/フッター付きの決まった形。下記) |
 
 スキルを追加するには `skills/<名前>/` に `SKILL.md` (とスクリプト) を置きます。
@@ -202,6 +202,35 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 - 適用は [`apply_patch.zip`](skills/apply-patch/apply_patch.zip) に入っている codex-rs の `apply_patch`
   (Windows x64 / Linux x64 用にビルドしたもの。Apache-2.0) で行います。
   初回に `skills/apply-patch/.bin/` に取り出して使います
+
+### 長い文書を圧縮する (compress-doc スキル)
+
+文書が長いと感じたら「`docs/設計.md` を圧縮して」のように頼むと、LLM が文書を書き換えて、
+ファイルを置き換えるパッチのコマンドを出します。
+
+- 落とさないもの: 結論・決定事項、数値・日付、固有名詞、条件・例外、「予定」「検討中」などの確かさ、
+  手順の順番、URL・コード (これらは 1 文字も変えない)
+- 削るもの: 重複、前置き・挨拶、冗長な言い回し、自明な説明
+- 見やすさ: 結論を先に置き、段落を見出し・箇条書き・表・番号付きリストに組み替え、体言止め・常体で短く書く
+- どこまで縮めるかは LLM が決めます (落とさないものを残せる範囲で、できるだけ短く)。
+  「半分に」「1,000 文字以内」のように指定することもできます
+- コマンドは apply-patch スキルと同じ形で、最後の行だけ
+  [`check.py`](skills/compress-doc/check.py) を使います。パッチを適用したうえで、
+  圧縮の前後の文字数 (空白と Markdown の記号を除く) と、元の文書にあって圧縮後に無くなった重要語
+  (数値・URL・コード・英字の語・かぎかっこの語・カタカナ語) を実行結果に付けます。
+  消えた語があれば、LLM が必要な情報かを判断し、必要なら戻すパッチを出します
+
+```text
+## 圧縮の確認
+
+### docs/ログ基盤.md
+
+- 文字数: 637 → 296 (元の 46%、341 字減)
+- 行数 (空行を除く): 11 → 17
+- 消えた重要語: なし
+```
+
+- 2 つのファイルを比べるだけなら `python C:/tools/llm-assist-kit/skills/compress-doc/check.py --compare 元.md 新.md`
 
 ### スライドを作る (marp-slides スキル)
 

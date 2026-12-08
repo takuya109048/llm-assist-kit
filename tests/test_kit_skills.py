@@ -25,7 +25,11 @@ def apply_patch_body() -> str:
 
 
 def test_kit_has_skills():
-    assert [p.name for p in SKILL_DIRS] == ["apply-patch", "marp-slides"]
+    assert [p.name for p in SKILL_DIRS] == [
+        "apply-patch",
+        "compress-doc",
+        "marp-slides",
+    ]
     for removed in REMOVED_SKILLS:
         assert not (KIT_SKILLS / removed).exists(), removed
 
