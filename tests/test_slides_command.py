@@ -12,8 +12,7 @@ from types import ModuleType
 
 import pytest
 import slides as slides_command  # commands/slides.py
-
-import install
+from ps_install import any_shell, functions, ps_quote, run_ps
 
 KIT = Path(__file__).resolve().parent.parent
 SCRIPT = KIT / "commands" / "slides.py"
@@ -35,13 +34,16 @@ def run(cwd: Path, *args: str) -> tuple[int, str]:
     [("slideinit", ("init",)), ("slidepdf", ("pdf",)), ("slidepptx", ("pptx",))],
 )
 def test_registered_in_install(name: str, args: tuple[str, ...]):
-    f = next(f for f in install.FUNCTIONS if f.name == name)
-    assert (f.script, f.args) == ("commands/slides.py", args)
-    block = install.render_block([f], "python", Path("C:/kit"))
-    assert (
-        f"function {name} {{ & 'python' '{Path('C:/kit') / f.script}' '{args[0]}' @args }}"
-        in block
+    f = next(f for f in functions() if f["Name"] == name)
+    assert (f["Script"], tuple(f["Arguments"])) == ("commands/slides.py", args)
+    code, out = run_ps(
+        any_shell(),
+        f"Write-Host (Format-Block @($Functions | Where-Object {{ $_.Name -eq "
+        f"{ps_quote(name)} }}) 'python' 'C:\\kit')",
     )
+    assert code == 0, out
+    script = "C:\\kit" + os.sep + "commands" + os.sep + "slides.py"
+    assert f"function {name} {{ & 'python' '{script}' '{args[0]}' @args }}" in out
 
 
 def test_slideinit_prepares_the_folder(tmp_path: Path):

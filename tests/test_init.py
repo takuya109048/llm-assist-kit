@@ -9,8 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-
-import install
+from ps_install import KIT, functions
 
 SCRIPT = Path(__file__).resolve().parent.parent / "commands" / "init.py"
 
@@ -28,8 +27,8 @@ def run_init(cwd: Path, *args: str) -> tuple[int, str]:
 
 
 def test_registered_in_install():
-    f = next(f for f in install.FUNCTIONS if f.name == "init")
-    assert f.script == "commands/init.py"
+    f = next(f for f in functions() if f["Name"] == "init")
+    assert f["Script"] == "commands/init.py"
 
 
 @needs_git
@@ -90,7 +89,7 @@ def test_ctx_uses_generated_files(tmp_path: Path):
     with (tmp_path / ".ctxignore").open("a", encoding="utf-8") as f:
         f.write("*.csv\n")
     r = subprocess.run(
-        [sys.executable, str(install.KIT / "ctx.py"), "--stdout", "--no-skills"],
+        [sys.executable, str(KIT / "ctx.py"), "--stdout", "--no-skills"],
         cwd=tmp_path,
         capture_output=True,
     )

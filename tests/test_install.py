@@ -1,28 +1,107 @@
-"""install.py (PowerShell のプロファイルに関数を登録する初期設定) のテスト"""
+"""install.ps1 (Python を用意して PATH を通し、PowerShell のプロファイルに関数を登録する初期設定) のテスト
+
+PowerShell が無い環境では飛ばす (CI の Windows・macOS・Linux には pwsh がある)。
+Python のダウンロードと PATH の書き換えは実際のユーザーの環境を変えるので試さない
+(-Python で Python を指定し、-NoPathChange を付ける)。
+"""
 
 from __future__ import annotations
 
+import base64
+import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from ps_install import (
+    KIT,
+    SCRIPT,
+    any_shell,
+    each_shell,
+    functions,
+    need,
+    ps_quote,
+    register,
+    run_install,
+    run_ps,
+)
 
-import install
-
+BEGIN_MARK = "# >>> llm-assist-kit >>>"
+END_MARK = "# <<< llm-assist-kit <<<"
 PYTHON = "C:\\Python\\python.exe"
-KIT = Path("C:/tools/llm-assist-kit")
+KIT_DIR = "C:\\tools\\llm-assist-kit"
 
 
-def block() -> str:
-    return install.render_block(install.FUNCTIONS, PYTHON, KIT)
+def b64(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
 
 
-def run_install(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str]:
-    capsys.readouterr()
-    code = install.main(list(argv))
-    return code, capsys.readouterr().out
+def ps_string(text: str) -> str:
+    """任意の文字列を PowerShell の式にする (改行や引用符をそのまま渡す)"""
+    return (
+        f"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64(text)}')))"
+    )
+
+
+def ps_result(shell: str, expression: str, setup: str = "") -> str:
+    """PowerShell の式の値 (文字列) を、化けないよう Base64 で受け取る"""
+    code, out = run_ps(
+        shell,
+        setup + "\nWrite-Host ('RESULT:' + [Convert]::ToBase64String("
+        f"[Text.Encoding]::UTF8.GetBytes([string]({expression}))))",
+    )
+    assert code == 0, out
+    line = next(ln for ln in out.splitlines() if ln.startswith("RESULT:"))
+    return base64.b64decode(line.removeprefix("RESULT:")).decode("utf-8")
+
+
+def install(*args: str) -> tuple[int, str]:
+    return run_install(any_shell(), "-NoPathChange", *args)
+
+
+def installed_block() -> str:
+    return ps_result(
+        any_shell(),
+        f"Format-Block $Functions {ps_quote(PYTHON)} {ps_quote(str(KIT))}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# スクリプトそのもの
+# ---------------------------------------------------------------------------
+
+
+def test_saved_as_utf8_with_bom():
+    # Windows PowerShell 5.1 は BOM の無いスクリプトを ANSI として読み、日本語が化ける
+    data = SCRIPT.read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf")
+    data.decode("utf-8")
+
+
+@each_shell
+def test_parses_without_errors(shell: str):
+    need(shell)
+    command = (
+        "$e = $null; $t = $null; "
+        "[void][System.Management.Automation.Language.Parser]::ParseFile("
+        f"{ps_quote(str(SCRIPT))}, [ref]$t, [ref]$e); "
+        "$e | ForEach-Object { $_.ToString() }; exit $e.Count"
+    )
+    r = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True,
+    )
+    assert r.returncode == 0, r.stdout.decode("utf-8", errors="replace")
+
+
+def test_dot_source_runs_nothing():
+    code, out = run_ps(any_shell(), "Write-Host ('COUNT:' + @($Functions).Count)")
+    assert code == 0, out
+    assert out.strip().splitlines()[-1].startswith("COUNT:")
+    assert "登録しました" not in out
 
 
 # ---------------------------------------------------------------------------
@@ -31,25 +110,30 @@ def run_install(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, st
 
 
 def test_functions_registry():
-    names = [f.name for f in install.FUNCTIONS]
+    items = functions()
+    names = [f["Name"] for f in items]
     assert "ctx" in names
     assert len(names) == len(set(names))
-    for f in install.FUNCTIONS:
-        assert (install.KIT / f.script).is_file(), f.script
-        assert f.description
+    for f in items:
+        assert (KIT / str(f["Script"])).is_file(), f["Script"]
+        assert f["Description"]
 
 
 def test_render_block():
-    text = block()
-    lines = text.splitlines()
-    assert lines[0].startswith(install.BEGIN_MARK)
-    assert lines[-1] == install.END_MARK
-    ctx_py = str(KIT / "ctx.py")
+    lines = ps_result(
+        any_shell(), f"Format-Block $Functions {ps_quote(PYTHON)} {ps_quote(KIT_DIR)}"
+    ).splitlines()
+    assert lines[0].startswith(BEGIN_MARK)
+    assert lines[-1] == END_MARK
+    ctx_py = KIT_DIR + os.sep + "ctx.py"
     assert f"function ctx {{ & '{PYTHON}' '{ctx_py}' @args }}" in lines
+    addcommit = KIT_DIR + os.sep + "commands" + os.sep + "addcommit.py"
+    assert f"function addcommit {{ & '{PYTHON}' '{addcommit}' @args }}" in lines
 
 
 def test_ps_quote_escapes_single_quote():
-    assert install.ps_quote("C:\\O'Brien\\x") == "'C:\\O''Brien\\x'"
+    got = ps_result(any_shell(), "ConvertTo-PSQuote " + ps_quote("C:\\O'Brien\\x"))
+    assert got == "'C:\\O''Brien\\x'"
 
 
 # ---------------------------------------------------------------------------
@@ -57,36 +141,48 @@ def test_ps_quote_escapes_single_quote():
 # ---------------------------------------------------------------------------
 
 
-def test_replace_block_into_empty_and_existing():
-    assert install.replace_block("", block()) == block()
+def update_blocks(cases: list[tuple[str, str | None]]) -> list[str]:
+    """Update-Block をまとめて試す (PowerShell の起動を 1 回にする)"""
+    data = json.dumps([{"text": t, "block": b} for t, b in cases])
+    code, out = run_ps(
+        any_shell(),
+        f"$cases = {ps_string(data)} | ConvertFrom-Json\n"
+        "$out = @(foreach ($c in $cases) { Update-Block ([string]$c.text) $c.block })\n"
+        "Write-Host ('RESULT:' + [Convert]::ToBase64String([Text.Encoding]::UTF8"
+        ".GetBytes((ConvertTo-Json -InputObject $out -Compress))))",
+    )
+    assert code == 0, out
+    line = next(ln for ln in out.splitlines() if ln.startswith("RESULT:"))
+    result = json.loads(base64.b64decode(line.removeprefix("RESULT:")))
+    return [result] if isinstance(result, str) else result
+
+
+def test_update_block():
+    block = installed_block()
+    other = block.replace("C:\\Python\\python.exe", "python")
+    assert other != block
     original = "Set-Alias ll Get-ChildItem\n"
-    assert install.replace_block(original, block()) == original + "\n" + block()
-    # 末尾に改行が無いプロファイル
-    assert install.replace_block("x", block()) == "x\n\n" + block()
-
-
-def test_replace_block_is_idempotent_and_updates_in_place():
-    original = "# before\n" + "\n" + block() + "# after\n"
-    assert install.replace_block(original, block()) == original
-    new_block = install.render_block(install.FUNCTIONS, "python", Path("D:/kit"))
-    updated = install.replace_block(original, new_block)
-    assert updated == "# before\n\n" + new_block + "# after\n"
-    assert updated.count(install.BEGIN_MARK) == 1
-
-
-def test_replace_block_remove_restores_original():
-    original = "Set-Alias ll Get-ChildItem\n"
-    installed = install.replace_block(original, block())
-    assert install.replace_block(installed, None) == original
-    assert install.replace_block(block(), None) == ""
-    # 前後に内容がある場合
-    middle = "# a\n\n" + block() + "# b\n"
-    assert install.replace_block(middle, None) == "# a\n# b\n"
-
-
-def test_replace_block_without_end_mark_appends():
-    broken = "# x\n" + install.BEGIN_MARK + "\n"
-    assert install.replace_block(broken, block()).endswith(block())
+    around = "# before\n" + "\n" + block + "# after\n"
+    middle = "# a\n\n" + block + "# b\n"
+    broken = "# x\n" + BEGIN_MARK + "\n"
+    cases: list[tuple[tuple[str, str | None], str]] = [
+        # 空・既存の内容のあと・末尾に改行が無いプロファイル
+        (("", block), block),
+        ((original, block), original + "\n" + block),
+        (("x", block), "x\n\n" + block),
+        # 何度実行しても同じ。別の内容ならその場で置き換える
+        ((around, block), around),
+        ((around, other), "# before\n\n" + other + "# after\n"),
+        # 取り除くと元に戻る
+        ((original + "\n" + block, None), original),
+        ((block, None), ""),
+        ((middle, None), "# a\n# b\n"),
+    ]
+    got = update_blocks([c for c, _ in cases] + [(broken, block)])
+    for (case, want), result in zip(cases, got):
+        assert result == want, case
+    # 終わりの印が無い壊れた範囲は、末尾に足す
+    assert got[-1].endswith(block)
 
 
 # ---------------------------------------------------------------------------
@@ -98,172 +194,210 @@ def test_replace_block_without_end_mark_appends():
     ("raw", "encoding"),
     [
         ("\ufeff# 日本語\r\n".encode(), "utf-8-sig"),
-        ("# 日本語\r\n".encode("utf-16"), "utf-16"),
+        ("# 日本語\r\n".encode("utf-16-le"), "utf-16le"),
         ("# 日本語\r\n".encode("cp932"), "cp932"),
         (b"# ascii\n", "utf-8"),
     ],
 )
 def test_read_profile_detects_encoding(tmp_path: Path, raw: bytes, encoding: str):
+    if encoding == "utf-16le":
+        raw = b"\xff\xfe" + raw
     p = tmp_path / "profile.ps1"
     p.write_bytes(raw)
-    text, enc, _ = install.read_profile(p)
-    assert enc == encoding
-    assert "\r" not in text
+    got = ps_result(
+        any_shell(),
+        "$i.Encoding + '|' + $i.Text.Contains([string][char]13)",
+        setup=f"$i = Read-ProfileText {ps_quote(str(p))}",
+    )
+    assert got == f"{encoding}|False"
 
 
-def test_write_keeps_encoding_and_newlines(tmp_path: Path):
+def test_install_keeps_encoding_and_newlines(tmp_path: Path):
     p = tmp_path / "profile.ps1"
     p.write_bytes("# 日本語\r\n".encode("cp932"))
-    text, enc, nl = install.read_profile(p)
-    install.write_profile(p, install.replace_block(text, block()), enc, nl)
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
     data = p.read_bytes()
-    assert b"\r\n" in data and b"\n\n" not in data.replace(b"\r\n", b"")
-    assert data.decode("cp932").startswith("# 日本語\r\n")
+    assert b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
+    text = data.decode("cp932")
+    assert text.startswith("# 日本語\r\n\r\n" + BEGIN_MARK)
 
 
 def test_utf8_without_bom_gets_bom(tmp_path: Path):
     """Windows PowerShell 5.1 は BOM の無いファイルを ANSI として読むので BOM を付ける"""
     p = tmp_path / "profile.ps1"
     p.write_bytes(b"# ascii\n")
-    text, enc, nl = install.read_profile(p)
-    install.write_profile(p, install.replace_block(text, block()), enc, nl)
-    assert p.read_bytes().startswith(b"\xef\xbb\xbf")
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
+    data = p.read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf# ascii\n\n" + BEGIN_MARK.encode())
+
+
+def test_utf16_is_kept(tmp_path: Path):
+    p = tmp_path / "profile.ps1"
+    p.write_bytes(b"\xff\xfe" + "# 日本語\r\n".encode("utf-16-le"))
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
+    data = p.read_bytes()
+    assert data.startswith(b"\xff\xfe")
+    assert BEGIN_MARK in data[2:].decode("utf-16-le")
 
 
 def test_cp932_falls_back_to_utf8_for_unencodable(tmp_path: Path):
     p = tmp_path / "profile.ps1"
-    install.write_profile(p, "# \U0001f389\n", "cp932", "\n")
+    code, out = run_ps(
+        any_shell(),
+        f"Write-ProfileText {ps_quote(str(p))} "
+        "('# ' + [char]::ConvertFromUtf32(0x1F389) + \"`n\") 'cp932' \"`n\"",
+    )
+    assert code == 0, out
     assert p.read_bytes() == "\ufeff# \U0001f389\n".encode()
 
 
 def test_new_profile_is_utf8_with_bom(tmp_path: Path):
     p = tmp_path / "sub" / "profile.ps1"
-    text, enc, nl = install.read_profile(p)
-    assert (text, enc) == ("", "utf-8-sig")
-    install.write_profile(p, block(), enc, nl)
-    assert p.read_bytes().startswith(b"\xef\xbb\xbf")
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
+    assert p.read_bytes().startswith(b"\xef\xbb\xbf" + BEGIN_MARK.encode())
 
 
 # ---------------------------------------------------------------------------
-# main
+# 実行 (登録・解除・表示)
 # ---------------------------------------------------------------------------
 
 
-def test_install_and_uninstall(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+@each_shell
+def test_install_and_uninstall(shell: str, tmp_path: Path):
+    need(shell)
     p = tmp_path / "profile.ps1"
-    p.write_text("Set-Alias ll Get-ChildItem\n", encoding="utf-8-sig")
+    original = "\ufeffSet-Alias ll Get-ChildItem\n".encode()
+    p.write_bytes(original)
+    args = ("-NoPathChange", "-Python", sys.executable, "-ProfilePath", str(p))
 
-    code, out = run_install(capsys, "--profile", str(p), "--python", PYTHON)
-    assert code == 0
-    assert "登録しました" in out
-    assert "ctx" in out
+    code, out = run_install(shell, *args)
+    assert code == 0, out
+    assert f"[(指定)] {p}: 登録しました" in out
+    assert "ctx" in out and "PowerShell を開き直すと使えます" in out
     text = p.read_text(encoding="utf-8-sig")
-    assert text.startswith("Set-Alias ll Get-ChildItem\n")
-    assert f"& '{PYTHON}' '{install.KIT / 'ctx.py'}' @args" in text
+    assert text.count(BEGIN_MARK) == 1
+    assert f"function ctx {{ & '{sys.executable}' '{KIT / 'ctx.py'}' @args }}" in text
 
-    code, out = run_install(capsys, "--profile", str(p), "--python", PYTHON)
+    code, out = run_install(shell, *args)
+    assert code == 0, out
     assert "変更なし" in out
-    assert p.read_text(encoding="utf-8-sig") == text
 
-    code, out = run_install(capsys, "--uninstall", "--profile", str(p))
-    assert code == 0
+    # 外すときは Python が要らない
+    code, out = run_install(shell, "-Uninstall", "-ProfilePath", str(p))
+    assert code == 0, out
     assert "外しました" in out
-    assert p.read_text(encoding="utf-8-sig") == "Set-Alias ll Get-ChildItem\n"
+    assert p.read_bytes() == original
 
 
-def test_print_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
-    code, out = run_install(capsys, "--print", "--python", PYTHON)
-    assert code == 0
-    assert out == install.render_block(install.FUNCTIONS, PYTHON, install.KIT)
+def test_print_only(tmp_path: Path):
+    p = tmp_path / "profile.ps1"
+    code, out = install("-Print", "-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
+    assert out.startswith(BEGIN_MARK)
+    assert "function ctx {" in out
+    assert not p.exists()
 
 
-def test_no_powershell(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
-    monkeypatch.setattr(install.shutil, "which", lambda _: None)
-    code, out = run_install(capsys)
-    assert code == 1
-    assert "PowerShell (powershell / pwsh) が見つかりません" in out
-
-
-@pytest.fixture
-def fake_powershell(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> list[tuple[str, str]]:
-    """PowerShell への問い合わせを差し替える。呼ばれたコマンドを記録する"""
-    calls: list[tuple[str, str]] = []
-    profiles = {
-        "powershell": tmp_path / "WindowsPowerShell" / "profile.ps1",
-        "pwsh": tmp_path / "PowerShell" / "profile.ps1",
+# 本物の PowerShell に聞く代わりに使う関数 (プロファイルの場所と実行ポリシー)
+FAKE_POWERSHELL = """
+function Add-PythonToPath { }
+function Test-ShellAvailable($Exe) { $true }
+$global:calls = @()
+function Invoke-PowerShellQuery($Exe, $Command) {
+    $global:calls += "$Exe|$Command"
+    if ($Command -eq '$PROFILE.CurrentUserAllHosts') {
+        if ($Exe -eq 'powershell') { return (Join-Path $TMP 'WindowsPowerShell/profile.ps1') }
+        return (Join-Path $TMP 'PowerShell/profile.ps1')
     }
-
-    def fake_run(exe: str, command: str) -> str | None:
-        calls.append((exe, command))
-        if "$PROFILE" in command:
-            return str(profiles[exe])
-        if command == "Get-ExecutionPolicy":
-            return "Restricted" if exe == "powershell" else "RemoteSigned"
-        return ""
-
-    monkeypatch.setattr(install.shutil, "which", lambda exe: exe)
-    monkeypatch.setattr(install, "run_powershell", fake_run)
-    return calls
+    if ($Command -eq 'Get-ExecutionPolicy') {
+        if ($Exe -eq 'powershell') { return 'Restricted' }
+        return 'RemoteSigned'
+    }
+    return $null
+}
+"""
 
 
-def test_installs_into_both_powershells_and_warns_policy(
-    fake_powershell: list[tuple[str, str]],
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-):
-    code, out = run_install(capsys)
-    assert code == 0
-    for d in ("WindowsPowerShell", "PowerShell"):
-        assert install.BEGIN_MARK in (tmp_path / d / "profile.ps1").read_text(
+def run_with_fake_powershell(tmp_path: Path, *args: str) -> tuple[int, str]:
+    code, out = run_ps(
+        any_shell(),
+        f"$TMP = {ps_quote(str(tmp_path))}\n"
+        + FAKE_POWERSHELL
+        + f"$code = Invoke-Install -Python {ps_quote(sys.executable)} {' '.join(args)}\n"
+        '$global:calls | ForEach-Object { Write-Host "CALL:$_" }\n'
+        "exit $code",
+    )
+    return code, out
+
+
+def test_installs_into_both_powershells_and_warns_policy(tmp_path: Path):
+    code, out = run_with_fake_powershell(tmp_path)
+    assert code == 0, out
+    for sub in ("WindowsPowerShell", "PowerShell"):
+        assert BEGIN_MARK in (tmp_path / sub / "profile.ps1").read_text(
             encoding="utf-8-sig"
         )
     assert "注意 [powershell]: 実行ポリシーが Restricted" in out
     assert "Set-ExecutionPolicy -Scope CurrentUser" in out
     assert "注意 [pwsh]" not in out
-    # 頼まれていないのに実行ポリシーは変えない
-    assert not any("Set-ExecutionPolicy" in c for _, c in fake_powershell)
+    # 頼まれなければ実行ポリシーは変えない
+    assert "Set-ExecutionPolicy" not in "".join(
+        ln for ln in out.splitlines() if ln.startswith("CALL:")
+    )
 
 
-def test_set_execution_policy_only_when_asked(
-    fake_powershell: list[tuple[str, str]], capsys: pytest.CaptureFixture[str]
-):
-    code, out = run_install(capsys, "--set-execution-policy")
-    assert code == 0
-    changed = [(e, c) for e, c in fake_powershell if "Set-ExecutionPolicy" in c]
-    assert changed == [
-        (
-            "powershell",
-            "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force",
-        )
+def test_set_execution_policy_only_when_asked(tmp_path: Path):
+    code, out = run_with_fake_powershell(tmp_path, "-SetExecutionPolicy")
+    assert code == 0, out
+    calls = [ln for ln in out.splitlines() if "Set-ExecutionPolicy" in ln]
+    assert calls == [
+        "CALL:powershell|Set-ExecutionPolicy -Scope CurrentUser "
+        "-ExecutionPolicy RemoteSigned -Force"
     ]
     assert "RemoteSigned (現在のユーザー) にしました" in out
 
 
+def test_no_powershell():
+    code, out = run_ps(
+        any_shell(),
+        "function Test-ShellAvailable($Exe) { $false }\n"
+        f"exit (Invoke-Install -NoPathChange -Python {ps_quote(sys.executable)})",
+    )
+    assert code == 1
+    assert "PowerShell (powershell / pwsh) が見つかりません" in out
+
+
+def test_same_profile_is_written_once():
+    """powershell と pwsh が同じプロファイルを指す環境 (macOS の CI など) では 1 回だけ"""
+    got = ps_result(
+        any_shell(),
+        "(Find-Profiles | ForEach-Object { $_.Shell + '=' + $_.Path }) -join ';'",
+        setup="function Test-ShellAvailable($Exe) { $true }\n"
+        "function Invoke-PowerShellQuery($Exe, $Command) { '/home/u/profile.ps1' }",
+    )
+    assert got == "powershell=/home/u/profile.ps1"
+
+
 # ---------------------------------------------------------------------------
-# 実際の PowerShell で、登録した関数が使える
+# 実際の PowerShell で
 # ---------------------------------------------------------------------------
 
 
-def available_powershells() -> list[str]:
-    return [ps for ps in install.POWERSHELLS if shutil.which(ps)]
-
-
-@pytest.mark.parametrize("shell", available_powershells() or ["(none)"])
+@each_shell
 def test_ctx_function_works_in_powershell(shell: str, tmp_path: Path):
-    if shell == "(none)":
-        pytest.skip("PowerShell が無い")
+    need(shell)
     profile = tmp_path / "profile.ps1"
-    assert install.main(["--profile", str(profile), "--python", sys.executable]) == 0
+    register(shell, profile)
     project = tmp_path / "proj"
     project.mkdir()
     (project / "a.py").write_text("print('hi')\n", encoding="utf-8")
     command = (
-        f". {install.ps_quote(str(profile))}; "
-        f"Set-Location {install.ps_quote(str(project))}; "
+        f". {ps_quote(str(profile))}; "
+        f"Set-Location {ps_quote(str(project))}; "
         "ctx --stdout --no-git --no-prompt --no-skills"
     )
     r = subprocess.run(
@@ -276,10 +410,9 @@ def test_ctx_function_works_in_powershell(shell: str, tmp_path: Path):
     assert "print('hi')" in out
 
 
-@pytest.mark.parametrize("shell", available_powershells() or ["(none)"])
+@each_shell
 def test_find_profiles_with_real_powershell(shell: str):
-    if shell == "(none)":
-        pytest.skip("PowerShell が無い")
+    need(shell)
     r = subprocess.run(
         [
             shell,
@@ -290,20 +423,12 @@ def test_find_profiles_with_real_powershell(shell: str):
         ],
         capture_output=True,
     )
-    expected = Path(r.stdout.decode("utf-8").strip())
+    expected = r.stdout.decode("utf-8").strip()
+    got = ps_result(shell, "(Find-Profiles | ForEach-Object { $_.Path }) -join '|'")
     # powershell と pwsh が同じプロファイルなら 1 つにまとまるので、名前ではなくパスで確認する
-    paths = [p for _, p in install.find_profiles()]
+    paths = got.split("|")
     assert expected in paths, (expected, paths)
     assert len(paths) == len(set(paths))
-
-
-def test_same_profile_is_written_once(monkeypatch: pytest.MonkeyPatch):
-    """powershell と pwsh が同じプロファイルを指す環境 (macOS の CI など) では 1 回だけ"""
-    monkeypatch.setattr(install.shutil, "which", lambda exe: exe)
-    monkeypatch.setattr(
-        install, "run_powershell", lambda exe, cmd: "/home/u/profile.ps1"
-    )
-    assert install.find_profiles() == [("powershell", Path("/home/u/profile.ps1"))]
 
 
 # ---------------------------------------------------------------------------
@@ -312,9 +437,10 @@ def test_same_profile_is_written_once(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_find_conflicts_in_sibling_profiles(tmp_path: Path):
+    block = installed_block()
     profile = tmp_path / "profile.ps1"
     profile.write_text(
-        "function ctx-old { }\n" + block() + "Set-Alias -Name 'Reset' Foo\n",
+        "function ctx-old { }\n" + block + "Set-Alias -Name 'Reset' Foo\n",
         encoding="utf-8-sig",
     )
     host = tmp_path / "Microsoft.PowerShell_profile.ps1"
@@ -327,28 +453,80 @@ def test_find_conflicts_in_sibling_profiles(tmp_path: Path):
     )
     (tmp_path / "other.ps1").write_text("function ctx { }\n", encoding="utf-8")
 
-    found = install.find_conflicts(profile, [f.name for f in install.FUNCTIONS])
-    got = [(c.path.name, c.lineno, c.name, c.alias) for c in found]
-    end = len(block().splitlines()) + 2
-    assert got == [
-        ("profile.ps1", end, "reset", True),
-        ("Microsoft.PowerShell_profile.ps1", 2, "ctx", False),
-        ("Microsoft.PowerShell_profile.ps1", 3, "addcommit", False),
+    got = ps_result(
+        any_shell(),
+        f"(Find-Conflicts {ps_quote(str(profile))} @($Functions | ForEach-Object "
+        "{ $_.Name }) | ForEach-Object { (Split-Path -Leaf $_.Path) + ',' + "
+        "$_.LineNo + ',' + $_.Name + ',' + $_.Alias }) -join ';'",
+    )
+    end = len(block.splitlines()) + 2
+    assert got.split(";") == [
+        f"profile.ps1,{end},reset,True",
+        "Microsoft.PowerShell_profile.ps1,2,ctx,False",
+        "Microsoft.PowerShell_profile.ps1,3,addcommit,False",
     ]
 
 
-def test_install_warns_about_conflicts(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
+def test_install_warns_about_conflicts(tmp_path: Path):
     p = tmp_path / "profile.ps1"
     old = tmp_path / "Microsoft.VSCode_profile.ps1"
     old.write_text("function ctx { python C:\\old\\ctx.py @args }\n", encoding="utf-8")
 
-    code, out = run_install(capsys, "--profile", str(p), "--python", PYTHON)
-    assert code == 0
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
+    assert code == 0, out
     assert "同じ名前の古い定義が残っています" in out
     assert f"{old}:1: ctx (関数)" in out
 
     old.unlink()
-    code, out = run_install(capsys, "--profile", str(p), "--python", PYTHON)
+    code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
     assert "古い定義" not in out
+
+
+# ---------------------------------------------------------------------------
+# Python を探す
+# ---------------------------------------------------------------------------
+
+
+@each_shell
+def test_finds_python_on_path(shell: str, tmp_path: Path):
+    need(shell)
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join(
+        [str(Path(sys.executable).parent), env.get("PATH", "")]
+    )
+    code, out = run_install(shell, "-Print", env=env)
+    assert code == 0, out
+    assert BEGIN_MARK in out
+
+
+def test_rejects_unusable_python(tmp_path: Path):
+    code, out = install("-Print", "-Python", str(tmp_path / "nope.exe"))
+    assert code == 1
+    assert "として実行できません" in out
+
+
+@each_shell
+def test_no_python_without_install(shell: str, tmp_path: Path):
+    """Python が見つからず、入れないように指定したときはエラーで終わる"""
+    need(shell)
+    which = shutil.which(shell)
+    assert which
+    # /usr/bin/pwsh などはリンクで、そのフォルダには python もあるので、本体のフォルダを使う
+    exe = os.path.realpath(which)
+    folder = Path(exe).parent
+    names = ("py", "py.exe", "python", "python.exe", "python3")
+    if any((folder / n).exists() for n in names):
+        pytest.skip("PowerShell と同じフォルダに Python がある")
+    env = dict(os.environ)
+    # PowerShell 自身のフォルダだけを残し、Python を探す場所を空のフォルダにする
+    env["PATH"] = str(folder)
+    env["LOCALAPPDATA"] = str(tmp_path)
+    env["PROGRAMFILES"] = str(tmp_path)
+    # 万一 Python が見つかっても、本当のプロファイルや PATH は変えない
+    profile = tmp_path / "profile.ps1"
+    code, out = run_install(
+        exe, "-NoInstallPython", "-NoPathChange", "-ProfilePath", str(profile), env=env
+    )
+    assert code == 1, out
+    assert "が見つかりません" in out
+    assert not profile.exists()

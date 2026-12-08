@@ -9,8 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-
-import install
+from ps_install import each_shell, functions, need, ps_quote, register
 
 SCRIPT = Path(__file__).resolve().parent.parent / "commands" / "reset.py"
 
@@ -125,24 +124,19 @@ def test_outside_git_repository(tmp_path: Path):
 
 
 def test_registered_in_install():
-    names = {f.name: f for f in install.FUNCTIONS}
-    assert names["reset"].script == "commands/reset.py"
+    names = {f["Name"]: f for f in functions()}
+    assert names["reset"]["Script"] == "commands/reset.py"
 
 
-@pytest.mark.parametrize(
-    "shell", [ps for ps in install.POWERSHELLS if shutil.which(ps)] or ["(none)"]
-)
+@each_shell
 def test_reset_function_in_powershell(shell: str, repo: Path, tmp_path: Path):
-    """install.py で登録した関数 reset を、実際の PowerShell で使う"""
-    if shell == "(none)":
-        pytest.skip("PowerShell が無い")
+    """install.ps1 で登録した関数 reset を、実際の PowerShell で使う"""
+    need(shell)
     profile = tmp_path / "profile.ps1"
-    assert install.main(["--profile", str(profile), "--python", sys.executable]) == 0
+    register(shell, profile)
     make_changes(repo)
     command = (
-        f". {install.ps_quote(str(profile))}; "
-        f"Set-Location {install.ps_quote(str(repo))}; "
-        "reset -y"
+        f". {ps_quote(str(profile))}; Set-Location {ps_quote(str(repo))}; reset -y"
     )
     r = subprocess.run(
         [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
