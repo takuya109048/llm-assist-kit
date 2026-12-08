@@ -64,8 +64,11 @@ UNITS = (
     "GB|MB|KB|TB|GHz|MHz|ms|px|pt|cm|mm|km|kg"
 )
 NUMBER_RE = re.compile(
-    rf"(?<![A-Za-z0-9_.])(\d+(?:,\d{{3}})*(?:\.\d+)?)(?:[ \t]*({UNITS})(?![A-Za-z]))?"
+    rf"(?<![A-Za-z0-9_.])(?<![A-Za-z][-_])"
+    rf"(\d+(?:,\d{{3}})*(?:\.\d+)?)(?:[ \t]*({UNITS})(?![A-Za-z]))?"
 )
+# 英字と数字を含む識別子 (E1001・R-03・v2 など。どの行の値かを比べる)
+IDENT_RE = re.compile(r"(?<![A-Za-z0-9_.-])[A-Za-z][A-Za-z_-]*\d[A-Za-z0-9_-]*")
 # 人 (〜さん・〜部長など) と組織 (〜部・〜課など) の名前
 NAME_RE = re.compile(
     r"[一-龯々ァ-ヺー]{1,6}?(?:さん|様|氏|部長|課長|係長|社長|室長|主任|先生)"
@@ -154,6 +157,20 @@ def sentence_start(text: str, pos: int) -> bool:
     return bool(SENTENCE_START_RE.search(before))
 
 
+def drop_heading_numbers(text: str) -> str:
+    """見出しの行の、単位の付かない数値 (「議題1」「第2章」の番号) を消す
+
+    見出しの番号は、構成を組み替えると変わるのが普通なので、消えても情報が減らない。
+    """
+
+    def drop(line: str) -> str:
+        if not (HEADING_RE.match(line) or TEXT_HEADING_RE.match(line)):
+            return line
+        return NUMBER_RE.sub(lambda m: m.group(0) if m.group(2) else " ", line)
+
+    return "\n".join(drop(line) for line in text.split("\n"))
+
+
 def identifier_like(word: str) -> bool:
     """略語・識別子らしい語 (2 文字目以降に大文字、または数字・記号を含む)"""
     return any(c.isupper() for c in word[1:]) or bool(re.search(r"[0-9_.+#/-]", word))
@@ -182,7 +199,7 @@ def extract_keys(text: str) -> Keys:
     urls = {u.rstrip(".,;:!?") for u in URL_RE.findall(rest)}
     rest = URL_RE.sub(" ", rest)
     # 番号付きリストや見出しの番号は、組み替えで変わるのが普通なので数えない
-    rest = LIST_NUMBER_RE.sub(" ", rest)
+    rest = drop_heading_numbers(LIST_NUMBER_RE.sub(" ", rest))
     numbers = {n.replace(",", "") + unit for n, unit in NUMBER_RE.findall(rest)}
     names = {n for n in NAME_RE.findall(rest) if n not in NAME_STOPWORDS}
 
@@ -249,18 +266,25 @@ MARKER_GROUPS = [
     ),
     (
         "限定・例外",
-        re.compile(r"のみ|だけ|以外|除[くきいけ]|ただし|但し|例外|限[りるら]"),
+        re.compile(
+            r"のみ|だけ|以外|除[くきいけ]|ただし|但し|例外|限[りるら]|原則"
+            r"|最大|最小|最低|上限|下限"
+        ),
     ),
     (
         "条件",
         re.compile(
-            r"場合|とき[はに、]|際[はに、]|(?<![0-9])(?<![0-9] )時[はの]|前に|(?<!最)後に"
+            r"場合|とき[はに、]|際[はに、]|(?<![0-9同])(?<![0-9] )時[はのに]|前に|(?<!最)後に"
             r"|以上(?!の)|以下(?!の)|未満|以前|以降|超え"
             r"|(?<![もあ])たら(?![すしさせ])|なら(?![なずびでれ])"
         ),
     ),
     ("義務", re.compile(r"必ず|必須|必要")),
-    ("見込み", re.compile(r"予定|見込|目標|想定")),
+    (
+        "見込み",
+        re.compile(r"予定|見込(?!み?客)|目標|想定"),
+    ),  # 「見込み客」は見込みではない
+    ("おおよそ", re.compile(r"約(?=[ \t]*\d)|およそ|ほぼ|おおむね|概ね|大筋|程度")),
     ("未確定", re.compile(r"検討|未定|未決定|可能性|暫定|かもしれ")),
     ("許可", re.compile(r"構わ|かまわ|差し支え|(?<!不)可(?!能)|てもよい|ても良い")),
 ]
@@ -280,6 +304,13 @@ READER_PHRASE_RE = re.compile(
     r"(?:必ず)?(?:お読み|ご一読|ご確認|ご注意|ご了承|ご協力)(?:ください|下さい|いただけ[^。、]*)"
     r"|幸いです|よろしくお願い[^。、]*"
 )
+# 言葉の種類を判断する前に外す言い方 (その種類ではないもの)
+NOT_MARKER_RE = re.compile(
+    r"だけでなく|だけではなく|のみならず|のみでなく|ばかりでなく"  # 「〜だけでなく」は限定ではない
+    r"|検討(?:の|した|を重ねた|を経た)結果"  # 検討を終えて決まったこと (未確定ではない)
+)
+# 「必要な場合」「必要に応じて」は義務ではなく条件
+NEEDED_IF_RE = re.compile(r"必要(?:な(?:場合|とき|際)|に応じ|があれば|であれば|なら)")
 # 「A ではなく B」は否定ではなく対比 (否定の言葉として数えない)
 CONTRAST_RE = re.compile(r"ではなく|でなく")
 # 「構いません」などは否定ではなく許可 (否定の言葉として数えない)
@@ -302,7 +333,7 @@ TOKEN_RE = re.compile(
 STOP_TOKENS = frozenset(
     """禁止 不可 不要 無し 以外 但し 例外 場合 以上 以下 未満 以前 以降 必須 必要 予定 見込 目標
     想定 検討 未定 未決 決定 可能 能性 暫定 注意 内容 発生 実施 実行 必 際 仮 可 不 未 無 時 前
-    後 超 以内 下回 上回""".split()
+    後 超 以内 下回 上回 原則 最大 最小 最低 上限 下限 程度 大筋 概 約 認""".split()
 )
 # 元の節の内容の語のうち、この割合以上 (かつ 2 語以上) が 1 つの行 (と見出し・親の行) にあれば
 # 対応とみなす。語が 2 つしかない節は、2 つともそろう必要がある
@@ -319,14 +350,56 @@ def number_keys(text: str) -> set[str]:
 
 
 def fact_keys(text: str) -> set[str]:
-    """節に含まれる数値と、人・組織の名前"""
+    """節に含まれる数値と、人・組織の名前と、識別子"""
     names = {n for n in NAME_RE.findall(text) if n not in NAME_STOPWORDS}
-    return number_keys(text) | names
+    return number_keys(text) | names | set(IDENT_RE.findall(text))
+
+
+def fact_kind(key: str) -> str:
+    """数値・名前・識別子の種類 (数値は単位ごと。入れ替わりは同じ種類の中で見る)"""
+    if IDENT_RE.fullmatch(key):
+        return "識別子"
+    number = re.match(r"\d+(?:\.\d+)?", key)
+    if number:
+        return "数値" + key[number.end() :]
+    return "名前"
+
+
+def conflicting(facts: set[str], others: set[str]) -> bool:
+    """同じ種類の値が、片方にしか無いものとして両方にあるか (値の入れ替わり)"""
+    missing = {fact_kind(k) for k in facts - others}
+    return bool(missing & {fact_kind(k) for k in others - facts})
+
+
+# 語の後ろに付いて時・場面を表す漢字 (3 文字以上の漢字の並びの最後なら外して比べる)
+SUFFIX_KANJI = frozenset("時中前後際")
+# 数値に付く単位の漢字 1 文字 (内容の語としては数えない)
+UNIT_KANJI = frozenset("年月日時分秒週回件名人台個円万億割倍歳行字枚点社度階")
+
+
+def core_tokens(text: str, tokens: set[str]) -> set[str]:
+    """内容の語のうち、数値・単位・人や組織の名前・識別子を除いたもの
+
+    行が対応しているかは、この語で見る (数値や名前が同じだけの別の行に対応させない。
+    数値と名前は、対応した行にあるかを別に確かめる)。
+    """
+    facts = {t.lower() for t in fact_keys(text)}
+    for name in NAME_RE.findall(text):
+        facts |= content_tokens(name)
+    core = {
+        t
+        for t in tokens
+        if t not in facts
+        and t not in UNIT_KANJI
+        and not re.fullmatch(r"\d+(?:\.\d+)?", t)
+    }
+    return core or tokens
 
 
 def marker_groups(text: str) -> set[str]:
     """文に含まれる言葉の種類"""
-    text = CONTRAST_RE.sub("、", READER_PHRASE_RE.sub("", text))
+    text = NOT_MARKER_RE.sub("", READER_PHRASE_RE.sub("", text))
+    text = NEEDED_IF_RE.sub("場合", CONTRAST_RE.sub("、", text))
     groups = {"許可"} if PERMISSIVE_RE.search(text) else set()
     if OBLIGATION_RE.search(text):
         groups.add("義務")
@@ -335,9 +408,20 @@ def marker_groups(text: str) -> set[str]:
     return groups
 
 
+# 消えると範囲が無くなる言葉 (「まで」「以降」は、期限の形にしても意味が残るので含めない)
+RANGE_RE = re.compile(
+    r"以上(?!の?(?:よう|とおり|通り)|です|となります)|以下|未満|超|以内|上回|下回"
+)
+
+
 def directions(text: str) -> set[str]:
     """文に含まれる範囲の向き (以上・以下)"""
     return {name for name, pattern in DIRECTIONS if pattern.search(text)}
+
+
+def has_range(text: str) -> bool:
+    """以上・以下などの範囲の言葉があるか"""
+    return bool(RANGE_RE.search(text))
 
 
 def content_tokens(text: str) -> set[str]:
@@ -351,7 +435,12 @@ def content_tokens(text: str) -> set[str]:
     for run in CJK_RUN_RE.findall(text):
         if run[0] >= "ァ" and run[0] <= "ヺ":
             tokens.add(katakana_stem(run))
-        elif len(run) == 1:
+            continue
+        if len(run) >= 3 and run[-1] in SUFFIX_KANJI:
+            run = run[
+                :-1
+            ]  # 「退勤時」「休業中」は「退勤」「休業」で比べる (「出勤時」と混ざらない)
+        if len(run) == 1:
             tokens.add(run)
         else:
             tokens.update(run[i : i + 2] for i in range(len(run) - 1))
@@ -383,13 +472,19 @@ def block_line(line: str) -> bool:
     return (
         not line.strip()
         or bool(HEADING_RE.match(line))
+        or bool(TEXT_HEADING_RE.match(line))
         or bool(TABLE_ROW_RE.match(line))
         or bool(MARKUP_LINE_RE.match(line))
     )
 
 
 def continues(previous: str, line: str) -> bool:
-    """line が前の行 (段落か箇条書き) の続きか"""
+    """line が前の行 (段落か箇条書き) の続きか
+
+    箇条書きの続きは字下げした行だけ (テキストの文書の「1. 見出し」の次の行をつなげない)。
+    """
+    if LIST_ITEM_RE.match(previous) and not line[:1].isspace():
+        return False
     return not (
         block_line(previous) or block_line(line) or MARKUP_PREFIX_RE.match(line)
     )
@@ -435,7 +530,10 @@ def critical_sentences(text: str) -> list[tuple[str, list[tuple[str, set[str]]]]
 
 
 HEADING_RE = re.compile(r"^[ \t]*(#{1,6})[ \t]+(.*)$")
-LABEL_RE = re.compile(r"^[ \t*]*([^:。]{1,20}):")
+# テキストの文書の見出し (「■ 休業期間」「【お知らせ】〜」)
+TEXT_HEADING_RE = re.compile(r"^[ \t]*([■□◆◇▼▽【])")
+LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+")
+LABEL_RE = re.compile(r"^[ \t*]*([^:。]{1,30}):")
 CONDITION_MARK = "場合"  # 条件の形の行に足す言葉 (marker_groups が「条件」と判断する)
 TABLE_ROW_RE = re.compile(r"^[ \t]*\|")
 
@@ -466,11 +564,16 @@ def context_units(text: str) -> list[tuple[str, str, str]]:
             parents, table_header = [], None
             continue
         heading = HEADING_RE.match(line)
-        if heading:
-            level = len(heading.group(1))
-            headings = [h for h in headings if h[0] < level] + [
-                (level, heading.group(2))
-            ]
+        text_heading = TEXT_HEADING_RE.match(line)
+        if heading or text_heading:
+            if heading:
+                level, title = len(heading.group(1)), heading.group(2)
+            else:
+                level, title = (
+                    (1 if line.lstrip().startswith("【") else 2),
+                    line.strip(),
+                )
+            headings = [h for h in headings if h[0] < level] + [(level, title)]
             parents, table_header = [], None
             joined = " ".join(h for _, h in headings)
             units.append((joined, joined, line))
@@ -491,7 +594,9 @@ def context_units(text: str) -> list[tuple[str, str, str]]:
             local_context += [label for _, _, label in parents]
             parents.append((indent, line, parent_context(line)))
         # 1 行に文が複数あれば文ごとに分ける (行の頭の「予算:」のような見出しは各文に付ける)
-        sentences = [x for x in re.split(r"(?<=[。!?])", line) if x.strip()]
+        # 番号付きリストの番号は値ではないので外す (「1.」を数値として数えない)
+        body = LIST_NUMBER_RE.sub("", line) if LIST_ITEM_RE.match(line) else line
+        sentences = [x for x in re.split(r"(?<=[。!?])", body) if x.strip()]
         label = LABEL_RE.match(MARKUP_PREFIX_RE.sub("", line))
         # 表の行と「見出し: 内容」の行は、それ自体が「条件: 結果」の形 (条件の言葉があるとみなす)
         conditional = [CONDITION_MARK] if label or TABLE_ROW_RE.match(line) else []
@@ -539,6 +644,7 @@ def reversed_direction(wanted: set[str], found: set[str]) -> bool:
 def lacking(
     clause_groups: set[str],
     clause_dirs: set[str],
+    clause_range: bool,
     clause_facts: set[str],
     groups: set[str],
     dirs: set[str],
@@ -551,6 +657,8 @@ def lacking(
         return f"「{labels}」の言葉が無い"
     if reversed_direction(clause_dirs, dirs):
         return "以上・以下の向きが逆"
+    if clause_range and not dirs:
+        return "「以上・以下」などの範囲の言葉が無い"
     missing_facts = clause_facts - facts
     if missing_facts:
         return f"{', '.join(sorted(missing_facts))} が無い"
@@ -567,23 +675,47 @@ def at_line(where: str, reason: str) -> str:
 
 
 def match_clause(clause: str, groups: set[str], units: list[Unit]) -> str | None:
-    """節に対応する行があれば None、無ければ理由"""
+    """節に対応する行があれば None、無ければ理由
+
+    内容の語が半分以上重なる行のうち、言葉の種類・数値・名前・範囲の向きがそろう行を探す。
+    ただし、数値と名前を除いた内容の語がもっと重なる行が別にあり、そちらには元の文と
+    違う数値・名前があるなら、値が別の対象と入れ替わったとみて、その理由を返す
+    (担当者・期限の入れ替えを見つける)。
+    """
     tokens = content_tokens(clause)
     if not tokens:
         return None
-    facts, dirs = fact_keys(clause), directions(clause)
-    best_cover, best_reason = 0.0, ""
+    core = core_tokens(clause, tokens)
+    facts, dirs, ranged = fact_keys(clause), directions(clause), has_range(clause)
+    ok_core = -1.0  # そろう行の、数値と名前を除いた内容の重なり
+    swapped_core = -1.0  # 元の文と違う数値・名前がある行の、同じ重なり
+    worst: tuple[float, int, float] = (-1.0, -1, -1.0)
+    worst_reason = ""
     for unit in units:
         matched = len(tokens & unit.tokens)
         cover = matched / len(tokens)
-        if cover < COVERAGE or matched < min(MIN_MATCH, len(tokens)):
+        core_matched = len(core & unit.tokens)
+        core_cover = core_matched / len(core)
+        full_ok = cover >= COVERAGE and matched >= min(MIN_MATCH, len(tokens))
+        core_ok = core_cover >= COVERAGE and core_matched >= min(MIN_MATCH, len(core))
+        if not (full_ok or core_ok):
             continue
-        reason = lacking(groups, dirs, facts, unit.groups, unit.directions, unit.facts)
+        reason = lacking(
+            groups, dirs, ranged, facts, unit.groups, unit.directions, unit.facts
+        )
         if reason is None:
-            return None
-        if cover > best_cover:
-            best_cover, best_reason = cover, at_line("対応する行", reason)
-    return best_reason or "対応する行が見つからない"
+            ok_core = max(ok_core, core_cover)
+            continue
+        # 入れ替わりとみなすのは、2 文字以上の語が 2 つ以上重なる行だけ (漢字 1 文字は弱い)
+        strong = sum(len(t) >= 2 for t in core & unit.tokens)
+        if core_ok and strong >= 2 and conflicting(facts, unit.facts):
+            swapped_core = max(swapped_core, core_cover)
+        rank = (core_cover if core_ok else 0.0, len(facts & unit.facts), cover)
+        if rank > worst:
+            worst, worst_reason = rank, at_line("対応する行", reason)
+    if ok_core >= 0 and ok_core >= swapped_core:
+        return None
+    return worst_reason or "対応する行が見つからない"
 
 
 def match_merged(
@@ -611,6 +743,7 @@ def match_merged(
         reason = lacking(
             set().union(*(g for _, g in found)),
             set().union(*(directions(c) for c, _ in found)),
+            any(has_range(c) for c, _ in found),
             set().union(*(fact_keys(c) for c, _ in found)),
             groups,
             dirs,
