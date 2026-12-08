@@ -53,6 +53,8 @@ from types import ModuleType
 
 HERE = Path(__file__).resolve().parent
 APPLY_PY = HERE.parent / "apply-patch" / "apply.py"
+# スライドの形と、本文が入りきるかを調べる (となりの marp-slides スキルの PPTX の書き出しと同じ計算)
+MARP_PY = HERE.parent / "marp-slides" / "editable_pptx.py"
 
 SHOW_LIMIT = 20  # 種類ごとに表示する消えた語の数
 NOT_FOUND = "対応する行が見つからない"  # 要確認の文の理由 (対応する行そのものが無い)
@@ -1260,18 +1262,149 @@ def check_kind(old: str, new: str, from_source: bool) -> str:
     return SOURCE if from_source else COMPRESS
 
 
+# ---------------------------------------------------------------------------
+# スライド (Marp) の確認: 枚数・消えた画像・形の崩れ・入りきらないスライド
+# ---------------------------------------------------------------------------
+
+IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)")
+IMAGE_LAYOUTS = {"image", "image-right", "image-left"}
+_marp: list[ModuleType | None] = []
+
+
+def load_marp() -> ModuleType | None:
+    """marp-slides スキルの editable_pptx.py (無ければ None。スライドの確認を省く)"""
+    if not _marp:
+        module = None
+        if MARP_PY.is_file():
+            spec = importlib.util.spec_from_file_location("marp_slides_pptx", MARP_PY)
+            if spec and spec.loader:
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = module
+                try:
+                    spec.loader.exec_module(module)
+                except Exception:  # noqa: BLE001 (読めなければ確認を省くだけ)
+                    module = None
+        _marp.append(module)
+    return _marp[0]
+
+
+def slide_images(text: str) -> list[str]:
+    """スライドで使っている画像・図のパス (出てきた順、重複なし)"""
+    return list(dict.fromkeys(IMAGE_REF_RE.findall(FENCE_RE.sub("", normalize(text)))))
+
+
+def slide_title(marp: ModuleType, slide: object, number: int) -> str:
+    for block in getattr(slide, "blocks", []):
+        if isinstance(block, marp.Heading) and block.level in (1, 2):
+            return f"{number} 枚目「{short(marp.plain_text(block.runs), 20)}」"
+    return f"{number} 枚目"
+
+
+def slide_problems(marp: ModuleType, slides: list) -> list[str]:
+    """marp-slides の決まりから外れたスライド"""
+    problems = []
+    for number, slide in enumerate(slides, start=1):
+        name = slide_title(marp, slide, number)
+        heads = [b.level for b in slide.blocks if isinstance(b, marp.Heading)]
+        classes = set(slide.cls.split())
+        if number == 1:
+            if "cover" not in classes:
+                problems.append(
+                    f"{name}: 1 枚目が表紙 (`<!-- _class: cover -->`) ではない"
+                )
+            continue
+        if "cover" in classes:
+            problems.append(f"{name}: 表紙は 1 枚目だけ")
+        if heads.count(2) != 1:
+            problems.append(
+                f"{name}: `## タイトル` が {heads.count(2)} 個 (1 個にする)"
+            )
+        if 1 in heads:
+            problems.append(f"{name}: `#` の見出しは表紙だけ (`###` 以下にする)")
+        if "cols" in classes and heads.count(3) != 2:
+            problems.append(
+                f"{name}: cols の `###` が {heads.count(3)} 個 (2 個にする)"
+            )
+        tables = sum(isinstance(b, marp.Table) for b in slide.blocks)
+        if "table" in classes and tables != 1:
+            problems.append(f"{name}: table の表が {tables} 個 (1 個にする)")
+        images = sum(isinstance(b, marp.Image) for b in slide.blocks)
+        if classes & IMAGE_LAYOUTS and images != 1:
+            problems.append(
+                f"{name}: 画像のレイアウトの画像が {images} 個 (1 個にする)"
+            )
+    return problems
+
+
+def slide_fits(marp: ModuleType, path: Path) -> dict[int, float]:
+    """本文が入りきらず、書き出しで小さくするスライド (番号: 倍率)"""
+    try:
+        _, _, layout = marp.layout_slides(path)
+    except Exception:  # noqa: BLE001 (計算できなければ省く)
+        return {}
+    return {n: min(parts.values()) for n, parts in layout.fits.items() if parts}
+
+
+def slide_report(
+    old: str, new: str, new_path: Path | None, compress: bool
+) -> list[str]:
+    """スライドの確認の行 (marp-slides スキルが無ければ空)"""
+    marp = load_marp()
+    if marp is None:
+        return []
+    slides = marp.parse_markdown(normalize(new))
+    lines = []
+    if compress:
+        before = len(marp.parse_markdown(normalize(old)))
+        lines.append(f"- スライドの枚数: {before} → {len(slides)}")
+        new_images = set(slide_images(new))
+        lost = [i for i in slide_images(old) if i not in new_images]
+        if lost:
+            shown = ", ".join(f"`{i}`" for i in lost)
+            lines.append(
+                f"- 消えた画像・図 (元のスライドにあって、圧縮後に無いもの): {shown}"
+            )
+    else:
+        lines.append(f"- スライドの枚数: {len(slides)}")
+    problems = slide_problems(marp, slides)
+    if problems:
+        lines.append(
+            f"- スライドの形の崩れ (marp-slides の決まりと違うもの): {len(problems)} 件"
+        )
+        lines.extend(f"  - {p}" for p in problems[:SHOW_LIMIT])
+    else:
+        lines.append("- スライドの形の崩れ: なし")
+    fits = slide_fits(marp, new_path) if new_path and new_path.is_file() else {}
+    if fits:
+        lines.append(
+            "- 入りきらないスライド (書き出しで文字が小さくなる。"
+            f"まとめすぎなら分ける・削る): {len(fits)} 枚"
+        )
+        lines.extend(
+            f"  - {slide_title(marp, slides[n - 1], n)}: {s:.0%} に縮小"
+            for n, s in sorted(fits.items())
+            if n <= len(slides)
+        )
+    elif new_path and new_path.is_file():
+        lines.append("- 入りきらないスライド: なし")
+    return lines
+
+
 def report(
     path: str,
     old: str,
     new: str,
     declarations: Declarations | None = None,
     kind: str = COMPRESS,
+    new_path: Path | None = None,
 ) -> str:
     """1 ファイル分の圧縮の結果 (declarations は LLM が申告した言い換え)
 
     kind が SOURCE・SLIDES なら、old は資料 (議事録・仕様など) で、new はそれをもとに書いた文書。
     SLIDES では、載せていない数値・名前と、載せた行の誤りだけを出す
     (資料の説明の文がスライドに無いのは、要点だけを載せた結果なので出さない)。
+    new が Marp のスライドなら、枚数・形の崩れ・入りきらないスライド (new_path から計算) と、
+    スライドの圧縮では消えた画像も出す。
     """
     before, after = count_chars(old), count_chars(new)
     ratio = f"{after / before:.0%}" if before else "-"
@@ -1288,6 +1421,8 @@ def report(
             "",
             f"- 文字数: 資料 {before:,} → {after:,} (資料の {ratio})",
         ]
+    if is_slides(new):
+        lines += slide_report(old, new, new_path, compress=kind == COMPRESS)
     pairs = auto_pairs(old)
     reviewed = (
         review_declarations(declarations, old, new, pairs)
@@ -1471,9 +1606,9 @@ def apply_and_report(patch_text: str, sources: list[str] | None = None) -> int:
             if source is None:
                 continue
             kind = check_kind(source, new, from_source=True)
-            sections.append(report(path, source, new, declarations, kind))
+            sections.append(report(path, source, new, declarations, kind, Path(path)))
         elif old is not None:  # 新しく作ったファイルは、比べる元が無い
-            sections.append(report(path, old, new, declarations))
+            sections.append(report(path, old, new, declarations, new_path=Path(path)))
     if sections:
         unused = unused_section(declarations)
         if unused:
@@ -1532,7 +1667,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             declarations = parse_map(map_body)
         kind = check_kind(old, new, from_source=False)
-        print(report(str(new_path), old, new, declarations, kind))
+        print(report(str(new_path), old, new, declarations, kind, new_path))
         unused = unused_section(declarations)
         if unused:
             print()
