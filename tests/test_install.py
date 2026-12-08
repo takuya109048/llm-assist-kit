@@ -738,3 +738,135 @@ def test_no_python_without_install(shell: str, tmp_path: Path):
     assert code == 1, out
     assert "が見つかりません" in out
     assert not profile.exists()
+
+
+# ---------------------------------------------------------------------------
+# pip のプロキシ (proxy.txt)
+# ---------------------------------------------------------------------------
+
+FAKE_PIP = """
+Add-Content -LiteralPath $env:FAKE_PIP_LOG -Value ($args -join ' ') -Encoding UTF8
+if ($env:FAKE_PIP_FAIL) { Write-Output 'ERROR: pip が無い'; exit 1 }
+Write-Output 'Writing to C:\\Users\\me\\AppData\\Roaming\\pip\\pip.ini'
+exit 0
+"""
+
+
+def set_pip_proxy(tmp_path: Path, proxy_txt: str | None, fail: bool = False):
+    """Set-PipProxy を、引数を記録する偽の python (.ps1) で呼ぶ"""
+    fake = tmp_path / "fake_python.ps1"
+    fake.write_text(FAKE_PIP, encoding="utf-8-sig")
+    log = tmp_path / "pip.log"
+    proxy = tmp_path / "proxy.txt"
+    if proxy_txt is not None:
+        proxy.write_text(proxy_txt, encoding="utf-8")
+    env = dict(os.environ, FAKE_PIP_LOG=str(log), FAKE_PIP_FAIL="1" if fail else "")
+    code, out = run_ps(
+        any_shell(),
+        f"Set-PipProxy {ps_quote(str(fake))} {ps_quote(str(proxy))}",
+        env=env,
+    )
+    assert code == 0, out
+    calls = log.read_text(encoding="utf-8-sig").splitlines() if log.exists() else []
+    return out, calls
+
+
+def test_pip_proxy_from_proxy_txt(tmp_path: Path):
+    out, calls = set_pip_proxy(
+        tmp_path, "# 社内のプロキシ\n\n  http://proxy.example.co.jp:8080  \n"
+    )
+    assert calls == [
+        "-m pip config --user set global.proxy http://proxy.example.co.jp:8080"
+    ]
+    assert "pip のプロキシを設定しました: http://proxy.example.co.jp:8080" in out
+    assert "pip.ini" in out
+
+
+def test_pip_proxy_hides_password(tmp_path: Path):
+    out, calls = set_pip_proxy(tmp_path, "http://user:s3cret@proxy:8080\n")
+    assert calls == [
+        "-m pip config --user set global.proxy http://user:s3cret@proxy:8080"
+    ]
+    assert "http://user:***@proxy:8080" in out
+    assert "s3cret" not in out
+
+
+def test_pip_proxy_without_proxy_txt(tmp_path: Path):
+    out, calls = set_pip_proxy(tmp_path, None)
+    assert calls == []
+    assert "プロキシ" not in out
+
+
+def test_pip_proxy_only_comments(tmp_path: Path):
+    out, calls = set_pip_proxy(tmp_path, "# http://proxy:8080\n\n")
+    assert calls == []
+    assert "プロキシ" not in out
+
+
+def test_pip_proxy_with_space_is_rejected(tmp_path: Path):
+    out, calls = set_pip_proxy(tmp_path, "http://proxy 8080\n")
+    assert calls == []
+    assert "pip のプロキシを設定できませんでした" in out
+
+
+def test_pip_proxy_failure_does_not_stop(tmp_path: Path):
+    out, calls = set_pip_proxy(tmp_path, "http://proxy:8080\n", fail=True)
+    assert len(calls) == 1
+    assert "pip のプロキシを設定できませんでした" in out
+    assert "pip が無い" in out
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows の pip は環境変数で設定の場所を変えられない",
+)
+def test_pip_proxy_with_real_pip(tmp_path: Path):
+    """本物の pip で、ユーザー設定の proxy を書き、既にあれば上書きする"""
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")} | {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+    }
+    proxy = tmp_path / "proxy.txt"
+
+    def run(value: str) -> str:
+        proxy.write_text(value + "\n", encoding="utf-8")
+        code, out = run_ps(
+            any_shell(),
+            f"Set-PipProxy {ps_quote(sys.executable)} {ps_quote(str(proxy))}",
+            env=env,
+        )
+        assert code == 0, out
+        return out
+
+    out = run("http://proxy1:8080")
+    assert "pip のプロキシを設定しました: http://proxy1:8080" in out
+    run("http://proxy2:8080")
+    got = subprocess.run(
+        [sys.executable, "-m", "pip", "config", "--user", "get", "global.proxy"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    ).stdout.strip()
+    assert got == "http://proxy2:8080"
+
+
+def test_install_sets_pip_proxy(tmp_path: Path):
+    """Invoke-Install は、見つけた Python で Set-PipProxy を呼ぶ"""
+    code, out = run_ps(
+        any_shell(),
+        'function Set-PipProxy($PythonExe) { Write-Host "PIPPROXY:$PythonExe" }\n'
+        f"$code = Invoke-Install -Python {ps_quote(sys.executable)} -NoPathChange "
+        f"-NoVSCode -ProfilePath {ps_quote(str(tmp_path / 'profile.ps1'))}\n"
+        "exit $code",
+    )
+    assert code == 0, out
+    assert f"PIPPROXY:{sys.executable}" in out
+
+
+def test_proxy_txt_is_not_tracked():
+    """proxy.txt は各自が作るもの。git で管理せず、配布用の zip にも入らない"""
+    text = (KIT / ".gitignore").read_text(encoding="utf-8")
+    assert "/proxy.txt" in text.splitlines()

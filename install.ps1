@@ -19,7 +19,11 @@ llm-assist-kit の初期設定: Python と VS Code を用意して PATH を通�
    (ターミナルで code . と打てる)、デスクトップのショートカットも有効にする。既に入っていれば、
    右クリックの「Code で開く」が無いときだけ足す。
    入っているかは「アプリと機能」への登録で判断する (アンインストール後に残ったフォルダは数えない)。
-5. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
+5. キットのフォルダに proxy.txt (プロキシを 1 行。例 http://proxy.example.co.jp:8080) があれば、
+   pip のユーザー設定 (Windows は %APPDATA%\pip\pip.ini) の [global] proxy に書く
+   (python -m pip config --user set global.proxy。既にあれば上書きし、ほかの設定はそのまま)。
+   proxy.txt は git で管理せず、配布用の zip にも入らない。各自が作る。
+6. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
    `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけを書き換えて関数を登録する
    (何度実行しても同じ。キットを移したら再実行)。同じフォルダの別のプロファイル
    (Microsoft.PowerShell_profile.ps1 など) に同じ名前の関数やエイリアスが残っていると、
@@ -31,7 +35,7 @@ llm-assist-kit の初期設定: Python と VS Code を用意して PATH を通�
 このファイルはドットソース (. .\install.ps1) すると関数を定義するだけで、何も実行しない (テスト用)。
 
 .PARAMETER Uninstall
-登録した関数を外す (Python・VS Code と PATH はそのまま)。
+登録した関数を外す (Python・VS Code・PATH と pip のプロキシの設定はそのまま)。
 
 .PARAMETER Print
 プロファイルに書き込む内容を表示するだけ (何も変えない)。
@@ -80,6 +84,7 @@ try {
 }
 
 $Kit = $PSScriptRoot
+$ProxyFile = [IO.Path]::Combine($Kit, 'proxy.txt')  # pip に設定するプロキシ (無ければ何もしない)
 $MinVersion = [version]'3.11'
 $OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or ($IsWindows -eq $true)
 
@@ -809,6 +814,60 @@ function Initialize-VSCode {
 }
 
 # ---------------------------------------------------------------------------
+# pip のプロキシ
+# ---------------------------------------------------------------------------
+
+function Read-ProxyFile([string]$Path) {
+    # proxy.txt からプロキシを読む。空行と # で始まる行は飛ばし、最初の行を返す (無ければ $null)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+        $s = $line.Trim().TrimStart([char]0xFEFF).Trim()
+        if (-not $s -or $s.StartsWith('#')) { continue }
+        if ($s -match '\s') { throw "proxy.txt のプロキシに空白があります: $s" }
+        return $s
+    }
+    return $null
+}
+
+function Hide-ProxyPassword([string]$Proxy) {
+    # 表示用: user:password@ のパスワードを *** にする
+    return ($Proxy -replace '^([^/]*//[^:/@]*):[^@]*@', '$1:***@')
+}
+
+function Set-PipProxy([string]$PythonExe, [string]$Path = $ProxyFile) {
+    # proxy.txt があれば、pip のユーザー設定の [global] proxy に書く。失敗しても続ける
+    try {
+        $proxy = Read-ProxyFile $Path
+    } catch {
+        Write-Host "注意: pip のプロキシを設定できませんでした: $($_.Exception.Message)"
+        return
+    }
+    if (-not $proxy) { return }
+    # Windows PowerShell 5.1 は、Stop のまま標準エラーを 2>&1 で受けると例外にするので Continue にする
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = @(& $PythonExe -m pip config --user set global.proxy $proxy 2>&1 | ForEach-Object { [string]$_ })
+        $exit = $LASTEXITCODE
+    } catch {
+        $out = @($_.Exception.Message)
+        $exit = 1
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    if ($exit -ne 0) {
+        Write-Host "注意: pip のプロキシを設定できませんでした ($PythonExe -m pip config):"
+        $out | ForEach-Object { Write-Host "  $_" }
+        return
+    }
+    # pip は「Writing to <ファイル>」と表示する
+    $file = @($out | Where-Object { $_ -match '^Writing to ' } | ForEach-Object { $_ -replace '^Writing to ', '' })
+    $where = ''
+    if ($file.Count -gt 0) { $where = " ($($file[-1]))" }
+    Write-Host "pip のプロキシを設定しました: $(Hide-ProxyPassword $proxy)$where"
+}
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -858,6 +917,7 @@ function Invoke-Install {
         Write-Host "Python: $($py.Version) ($($py.Exe))"
         if ($OnWindows -and -not $NoPathChange) { Add-PythonToPath $py.Exe }
         if ($OnWindows -and -not $NoVSCode) { Initialize-VSCode }
+        Set-PipProxy $py.Exe
         Write-Host ''
     }
 
