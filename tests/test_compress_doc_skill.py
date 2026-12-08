@@ -323,3 +323,13 @@ def test_skill_example_keeps_everything():
     compressed = body.split("圧縮後:\n\n```markdown\n", 1)[1].split("```", 1)[0]
     assert check.missing_keys(original, compressed) == {}
     assert check.count_chars(compressed) < check.count_chars(original)
+
+
+def test_skill_restructures_to_remove_duplication():
+    """章をまたいだ重複は、構成を組み替えてなくし、移した先を一覧で示す"""
+    body = skill_body()
+    assert "### 構成を組み替えて重複をなくす" in body
+    assert "元の章立てにはこだわりません" in body
+    assert "**違いを消さない**" in body
+    assert "**元の章がどこへ行ったかの一覧**" in body
+    assert "元の見出しの構成は、必要がなければ保つ" not in body
