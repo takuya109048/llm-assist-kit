@@ -537,8 +537,23 @@ def test_apply_replaces_file_and_reports(
     assert code == 0
     assert (project / "docs" / "log.md").read_text(encoding="utf-8") == BAD
     assert "Success. Updated the following files:" in out
-    assert "## 圧縮の確認\n\n### docs/log.md\n" in out
+    assert f"## 圧縮の確認\n\n{check.NO_MAP}\n\n### docs/log.md\n" in out
     assert "  - 数値: `7日`" in out
+    assert "申告された言い換え" not in out
+
+
+@needs_binary
+def test_apply_with_empty_map_says_nothing_declared(
+    project: Path, capsys: pytest.CaptureFixture[str]
+):
+    (project / "docs" / "log.md").write_text(ORIGINAL, encoding="utf-8")
+    patch = add_file_patch("docs/log.md", BAD) + "*** Begin Map\n{}\n*** End Map\n"
+    (project / "patch.txt").write_text(patch, encoding="utf-8")
+    assert check.main(["-f", "patch.txt"]) == 0
+    out = capsys.readouterr().out
+    assert "## 圧縮の確認\n\n### docs/log.md\n" in out
+    assert check.NO_MAP not in out
+    assert "- 申告された言い換え: なし\n" in out
 
 
 @needs_binary
@@ -1031,7 +1046,7 @@ def test_skill_has_the_rules_found_in_testing():
         "「約」「ほぼ」「おおむね」「程度」",
         "「90日ごと」と「3か月に1回」",
         "前の文を受けた条件",
-        "書くのは、言葉を大きく変えた言い換え・まとめだけ",
+        "言葉を変えた言い換え・まとめは、すべて書く",
         "`「以上・以下」などの範囲の言葉が無い`",
     ]:
         assert words in body, words
@@ -1210,7 +1225,9 @@ def test_apply_with_source_reports_new_file(
     assert check.main(["-f", "patch.txt", "--source", "docs/notes.md"]) == 0
     out = capsys.readouterr().out
     assert (project / "slides" / "a.md").read_text(encoding="utf-8") == bad
-    assert "## 元の資料との照合\n\n### slides/a.md (スライド)\n" in out
+    assert (
+        f"## 元の資料との照合\n\n{check.NO_MAP}\n\n### slides/a.md (スライド)\n" in out
+    )
     assert "試験運用の担当は佐藤さんです。 → 対応する行に 佐藤さん が無い" in out
 
 
@@ -1237,6 +1254,8 @@ def test_skill_covers_writing_new_documents():
         'check.py --source "docs/議事録_1120.md"\n',
         "## 元の資料との照合",
         "**スライドに載せていない値**",
+        "**申告 (`*** Begin Map` 〜 `*** End Map`) は毎回付けます**",
+        "- 申告は毎回付ける。言い換え・まとめ・別名の組が無ければ `{}`",
     ]:
         assert words in body, words
     meta, _ = ctx.parse_frontmatter(ctx.read_text(SKILL / "SKILL.md"))
@@ -1249,6 +1268,10 @@ def test_marp_slides_follow_compress_doc():
     )
     assert "compress-doc スキル" in body
     assert "${SKILLS_DIR}/compress-doc/check.py --source" in body
+    assert (
+        "`*** Begin Map` 〜 `*** End Map`、言い換えが無ければ `{}`) を必ず付けます"
+        in body
+    )
 
 
 # ---------------------------------------------------------------------------

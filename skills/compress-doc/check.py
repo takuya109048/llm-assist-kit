@@ -1014,6 +1014,11 @@ def pair_problems(new: str, pairs: list[tuple[str, str]]) -> list[tuple[str, str
 # ---------------------------------------------------------------------------
 
 MAP_BEGIN = "*** Begin Map"
+NO_MAP = (
+    "- 申告が付いていない: 言い換え・まとめた文は「消えた」「対応する行が見つからない」と"
+    "出ることがある。次からは `*** End Patch` の次に `*** Begin Map` 〜 `*** End Map` "
+    "の申告を必ず付ける (無ければ `{}`)"
+)
 MAP_END = "*** End Map"
 
 
@@ -1500,6 +1505,8 @@ def report(
         )
         lines.append(f"- 申告された言い換え: {len(reviewed.lines)} 件{refused}")
         lines.extend(f"  - {line}" for line in reviewed.lines)
+    elif declarations is not None:
+        lines.append("- 申告された言い換え: なし")
     return "\n".join(lines)
 
 
@@ -1609,6 +1616,8 @@ def apply_and_report(patch_text: str, sources: list[str] | None = None) -> int:
             sections.append(report(path, source, new, declarations, kind, Path(path)))
         elif old is not None:  # 新しく作ったファイルは、比べる元が無い
             sections.append(report(path, old, new, declarations, new_path=Path(path)))
+    if sections and map_body is None:
+        sections.insert(0, NO_MAP)
     if sections:
         unused = unused_section(declarations)
         if unused:
