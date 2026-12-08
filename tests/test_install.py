@@ -327,7 +327,7 @@ def run_with_fake_powershell(tmp_path: Path, *args: str) -> tuple[int, str]:
         any_shell(),
         f"$TMP = {ps_quote(str(tmp_path))}\n"
         + FAKE_POWERSHELL
-        + f"$code = Invoke-Install -Python {ps_quote(sys.executable)} {' '.join(args)}\n"
+        + f"$code = Invoke-Install -NoVSCode -Python {ps_quote(sys.executable)} {' '.join(args)}\n"
         '$global:calls | ForEach-Object { Write-Host "CALL:$_" }\n'
         "exit $code",
     )
@@ -365,7 +365,7 @@ def test_no_powershell():
     code, out = run_ps(
         any_shell(),
         "function Test-ShellAvailable($Exe) { $false }\n"
-        f"exit (Invoke-Install -NoPathChange -Python {ps_quote(sys.executable)})",
+        f"exit (Invoke-Install -NoPathChange -NoVSCode -Python {ps_quote(sys.executable)})",
     )
     assert code == 1
     assert "PowerShell (powershell / pwsh) が見つかりません" in out
@@ -480,6 +480,105 @@ def test_install_warns_about_conflicts(tmp_path: Path):
     old.unlink()
     code, out = install("-Python", sys.executable, "-ProfilePath", str(p))
     assert "古い定義" not in out
+
+
+# ---------------------------------------------------------------------------
+# VS Code
+# ---------------------------------------------------------------------------
+
+# VS Code の用意を、本物のダウンロードやレジストリの代わりに記録だけする関数で試す
+FAKE_VSCODE = """
+$OnWindows = $true
+function Add-PythonToPath { }
+$global:log = @()
+$global:found = @(%s)
+function Find-VSCode {
+    $r = $global:found[0]
+    if ($global:found.Count -gt 1) { $global:found = @($global:found[1..($global:found.Count - 1)]) }
+    return $r
+}
+function Install-VSCode { $global:log += 'install'; %s }
+function Add-VSCodeContextMenu($CodeExe) { $global:log += "menu:$CodeExe"; @('フォルダ') }
+"""
+
+
+def run_with_fake_vscode(
+    tmp_path: Path, found: str, install: str = "", *args: str
+) -> tuple[int, str, list[str]]:
+    code, out = run_ps(
+        any_shell(),
+        FAKE_VSCODE
+        % (found, install)
+        + f"$code = Invoke-Install -Python {ps_quote(sys.executable)} "
+        f"-ProfilePath {ps_quote(str(tmp_path / 'profile.ps1'))} {' '.join(args)}\n"
+        '$global:log | ForEach-Object { Write-Host "LOG:$_" }\n'
+        "exit $code",
+    )
+    log = [ln.removeprefix("LOG:") for ln in out.splitlines() if ln.startswith("LOG:")]
+    return code, out, log
+
+
+def test_installs_vscode_when_missing(tmp_path: Path):
+    code, out, log = run_with_fake_vscode(tmp_path, "$null, 'C:\\VS\\Code.exe'")
+    assert code == 0, out
+    assert log == ["install", "menu:C:\\VS\\Code.exe"]
+    assert "VS Code を入れました" in out
+    assert "右クリックに「Code で開く」を足しました (フォルダ)" in out
+    assert (tmp_path / "profile.ps1").exists()
+
+
+def test_existing_vscode_only_gets_context_menu(tmp_path: Path):
+    code, out, log = run_with_fake_vscode(tmp_path, "'C:\\VS\\Code.exe'")
+    assert code == 0, out
+    assert log == ["menu:C:\\VS\\Code.exe"]
+
+
+def test_no_vscode_option(tmp_path: Path):
+    code, out, log = run_with_fake_vscode(tmp_path, "$null", "", "-NoVSCode")
+    assert code == 0, out
+    assert log == []
+    assert "VS Code" not in out
+
+
+def test_vscode_failure_does_not_stop_install(tmp_path: Path):
+    code, out, log = run_with_fake_vscode(
+        tmp_path, "$null", "throw 'ネットワークにつながりません'"
+    )
+    assert code == 0, out
+    assert "VS Code を用意できませんでした: ネットワークにつながりません" in out
+    assert "登録しました" in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="レジストリは Windows だけ")
+def test_vscode_context_menu_registry():
+    base = "Software\\llm-assist-kit-test\\Classes"
+    code, out = run_ps(
+        any_shell(),
+        "try {\n"
+        "$added = Add-VSCodeContextMenu 'C:\\VS Code\\Code.exe' "
+        f"{ps_quote(base)} -Force\n"
+        "Write-Host ('ADDED:' + ($added -join ','))\n"
+        "foreach ($k in @('*\\shell\\VSCode', 'Directory\\shell\\VSCode', "
+        "'Directory\\Background\\shell\\VSCode')) {\n"
+        f"  $key = 'HKCU:\\' + {ps_quote(base)} + '\\' + $k\n"
+        "  $label = (Get-Item -LiteralPath $key).GetValue('')\n"
+        "  $command = (Get-Item -LiteralPath ($key + '\\command')).GetValue('')\n"
+        "  Write-Host ('KEY:' + $k + '|' + $label + '|' + $command)\n"
+        "}\n"
+        "} finally {\n"
+        "  Remove-Item -LiteralPath 'HKCU:\\Software\\llm-assist-kit-test' "
+        "-Recurse -Force -ErrorAction SilentlyContinue\n"
+        "}",
+    )
+    assert code == 0, out
+    assert "ADDED:ファイル,フォルダ,フォルダの中の空いている所" in out
+    keys = [ln.removeprefix("KEY:") for ln in out.splitlines() if ln.startswith("KEY:")]
+    exe = '"C:\\VS Code\\Code.exe"'
+    assert keys == [
+        f'*\\shell\\VSCode|Code で開く|{exe} "%1"',
+        f'Directory\\shell\\VSCode|Code で開く|{exe} "%V"',
+        f'Directory\\Background\\shell\\VSCode|Code で開く|{exe} "%V"',
+    ]
 
 
 # ---------------------------------------------------------------------------

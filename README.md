@@ -45,7 +45,7 @@ my-project\                    ← 対象プロジェクト
 └── src\ ...
 ```
 
-`install.ps1` は、Python の用意と PATH の設定をしたうえで、PowerShell のプロファイルに `ctx` などの関数を登録します。
+`install.ps1` は、Python と VS Code の用意と PATH の設定をしたうえで、PowerShell のプロファイルに `ctx` などの関数を登録します。
 
 - Python 3.11 以上を探し (py ランチャー、PATH の `python`、`%LOCALAPPDATA%\Programs\Python` など)、
   無ければ python.org の公式インストーラーで現在のユーザーだけに入れる (管理者の権限は不要。既定は 3.13 の最新。
@@ -53,6 +53,11 @@ my-project\                    ← 対象プロジェクト
 - その Python のフォルダと `Scripts` フォルダを、ユーザーの環境変数 `PATH` に足す (通っていれば何もしない)。
   新しく開いた PowerShell で `python` と打てるようになる
   (`-NoPathChange` で PATH を変えない)
+- VS Code が無ければ、公式のインストーラーで現在のユーザーだけに入れる (管理者の権限は不要)。
+  エクスプローラーの右クリックの「Code で開く」(ファイル・フォルダ・フォルダの中の空いている所)、
+  ファイルの関連付け、`PATH` への追加 (ターミナルで `code .` と打てる) も有効にする。
+  既に入っていれば入れ直さず、右クリックの「Code で開く」が無いときだけ足す。
+  Windows 11 では右クリックの「その他のオプションを確認」の中に出る (`-NoVSCode` で VS Code の用意を省く)
 - `-ExecutionPolicy Bypass` は、ダウンロードした zip から展開したスクリプトを実行するため (この実行だけ)
 - 登録先: Windows PowerShell 5.1 と PowerShell 7 の両方のプロファイル (`$PROFILE.CurrentUserAllHosts`)
 - 書き換えるのはプロファイルの `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけ。
@@ -62,7 +67,7 @@ my-project\                    ← 対象プロジェクト
 - 同じフォルダの別のプロファイル (`Microsoft.PowerShell_profile.ps1`・`Microsoft.VSCode_profile.ps1`) に
   同じ名前の関数やエイリアスが残っていると、後から読み込まれるそちらが優先される。見つけたら場所を表示するので、
   古い定義を消して PowerShell を開き直す
-- `-Uninstall` で外す (Python と PATH はそのまま)。`-Print` で書き込む内容だけ表示
+- `-Uninstall` で外す (Python・VS Code と PATH はそのまま)。`-Print` で書き込む内容だけ表示
 - 関数を追加するときは、`install.ps1` の `$Functions` に 1 行足して `install.ps1` を実行し直す
   (関数の中身のスクリプトは `commands/` に置く)
 
