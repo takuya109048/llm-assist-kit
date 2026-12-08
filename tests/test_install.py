@@ -549,6 +549,101 @@ def test_vscode_failure_does_not_stop_install(tmp_path: Path):
     assert "登録しました" in out
 
 
+def find_vscode(tmp_path: Path, entries: str) -> str:
+    """アンインストール情報を entries (PowerShell の式) に差し替えて Find-VSCode を呼ぶ"""
+    return ps_result(
+        any_shell(),
+        "[string](Find-VSCode)",
+        setup=f"$env:LOCALAPPDATA = {ps_quote(str(tmp_path))}\n"
+        f"function Get-VSCodeUninstallEntries {{ {entries} }}",
+    )
+
+
+def entry(name: str, location: str = "", icon: str = "") -> str:
+    return (
+        f"[pscustomobject]@{{ DisplayName = {ps_quote(name)}; "
+        f"InstallLocation = {ps_quote(location)}; DisplayIcon = {ps_quote(icon)} }}"
+    )
+
+
+def make_code(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    exe = folder / "Code.exe"
+    exe.write_bytes(b"")
+    return exe
+
+
+def test_vscode_leftover_folder_is_not_installed(tmp_path: Path):
+    """アンインストールしたあとに残ったフォルダ (Code.exe を含む) は、入っているとみなさない"""
+    make_code(tmp_path / "Programs" / "Microsoft VS Code")
+    assert find_vscode(tmp_path, "@()") == ""
+
+
+def test_vscode_found_from_uninstall_entry(tmp_path: Path):
+    exe = make_code(tmp_path / "VS Code")
+    location = str(exe.parent) + os.sep
+    got = find_vscode(
+        tmp_path, entry("Microsoft Visual Studio Code (User)", location=location)
+    )
+    assert got == str(exe)
+    # InstallLocation が無くても DisplayIcon からたどる
+    got = find_vscode(
+        tmp_path, entry("Microsoft Visual Studio Code", icon=f'"{exe}",0')
+    )
+    assert got == str(exe)
+
+
+def test_vscode_entry_without_exe_or_insiders_is_ignored(tmp_path: Path):
+    missing = str(tmp_path / "gone") + os.sep
+    exe = make_code(tmp_path / "insiders")
+    entries = ", ".join(
+        [
+            entry("Microsoft Visual Studio Code (User)", location=missing),
+            entry(
+                "Microsoft Visual Studio Code - Insiders (User)",
+                location=str(exe.parent),
+            ),
+        ]
+    )
+    assert find_vscode(tmp_path, f"@({entries})") == ""
+
+
+def test_get_command_exe():
+    got = ps_result(
+        any_shell(),
+        '@(Get-CommandExe \'"C:\\VS Code\\Code.exe" "%1"\'; '
+        "Get-CommandExe '\"C:\\VS\\Code.exe\",0'; "
+        "Get-CommandExe 'C:\\VS\\Code.exe,0') -join '|'",
+    )
+    assert got == "C:\\VS Code\\Code.exe|C:\\VS\\Code.exe|C:\\VS\\Code.exe"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="レジストリは Windows だけ")
+def test_vscode_context_menu_rewrites_stale_entries(tmp_path: Path):
+    """アンインストールのあとに残った、無い Code.exe を指す右クリックの項目は書き直す"""
+    exe = make_code(tmp_path / "VS Code")
+    base = "Software\\llm-assist-kit-test2\\Classes"
+    commands = {
+        "*\\shell\\VSCode": f'"{exe}" "%1"',  # ある Code.exe を指す: そのまま
+        "Directory\\shell\\VSCode": '"C:\\gone\\Code.exe" "%V"',  # 無い: 書き直す
+    }  # フォルダの中の空いている所: 項目が無い: 足す
+    table = "; ".join(f"{ps_quote(k)} = {ps_quote(v)}" for k, v in commands.items())
+    code, out = run_ps(
+        any_shell(),
+        f"$commands = @{{ {table} }}\n"
+        "function Get-ContextMenuCommand($Key) { $commands[$Key] }\n"
+        "try {\n"
+        f"$added = Add-VSCodeContextMenu {ps_quote(str(exe))} {ps_quote(base)}\n"
+        "Write-Host ('ADDED:' + ($added -join ','))\n"
+        "} finally {\n"
+        "  Remove-Item -LiteralPath 'HKCU:\\Software\\llm-assist-kit-test2' "
+        "-Recurse -Force -ErrorAction SilentlyContinue\n"
+        "}",
+    )
+    assert code == 0, out
+    assert "ADDED:フォルダ,フォルダの中の空いている所" in out
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="レジストリは Windows だけ")
 def test_vscode_context_menu_registry():
     base = "Software\\llm-assist-kit-test\\Classes"
