@@ -51,7 +51,8 @@ poetry、conda は使わないでください。ロックファイルはあり�
 - コマンドを実行し、その結果を LLM 用にコピーする: `python ctx.py run -- <command>`
 - 初期設定: `powershell -ExecutionPolicy Bypass -File .\install.ps1`。Python 3.11 以上を探し、無ければ
   python.org のインストーラーで現在のユーザーに入れ、ユーザーの PATH を通す。VS Code も無ければ入れ、エクスプローラーの
-  右クリックに「Code で開く」を付ける (`-NoVSCode` で省く。テストはいつも付ける)。そのうえで PowerShell 関数 (`ctx` など)
+  右クリックに「Code で開く」を付ける (`-NoVSCode` で省く。テストはいつも付ける)。キットのフォルダに `proxy.txt`
+  (git で管理しない) があれば、そのプロキシを pip のユーザー設定に書く。そのうえで PowerShell 関数 (`ctx` など)
   をユーザーのプロファイルに登録する (`-Print` でブロックを表示、`-Uninstall` で削除)。
   `install.ps1` は Windows PowerShell 5.1 でも動く書き方にし、UTF-8 の BOM 付きで保存する。
   テストは `tests/ps_install.py` 経由で PowerShell から動かす (ドットソースすると関数を定義するだけ)。

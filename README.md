@@ -23,6 +23,9 @@
 2. エクスプローラーで展開した `llm-assist-kit` フォルダを開き、フォルダの中の空いている所を右クリックして
    「ターミナルで開く」を選びます (Windows 10 では Shift を押しながら右クリックして
    「PowerShell ウィンドウをここで開く」)。
+   プロキシを通してインターネットにつなぐ環境では、このフォルダに `proxy.txt` を作り、プロキシを 1 行で
+   書いておきます (例: `http://proxy.example.co.jp:8080`。認証が要るなら `http://ユーザー:パスワード@proxy.example.co.jp:8080`)。
+   手順 3 で pip に設定されます。
 3. 開いたターミナルに次を入力して Enter を押します。
 
    ```powershell
@@ -44,6 +47,7 @@
 ```
 C:\tools\llm-assist-kit\      ← キット (例。好きな場所でよい)
 ├── ctx.py
+├── proxy.txt                  ← (任意) pip に設定するプロキシ
 └── skills\                    ← スキル (どのプロジェクトでも使う)
     ├── apply-patch\README.md, SKILL.md, apply.py, apply_patch.zip
     ├── compress-doc\README.md, SKILL.md, check.py
@@ -72,6 +76,11 @@ my-project\                    ← 対象プロジェクト
   Windows 11 では右クリックの「その他のオプションを確認」の中に出る (`-NoVSCode` で VS Code の用意を省く)
 - タスクバーへのピン留めはしない (Windows にプログラムから留める方法が無い)。留めたいときは、スタートメニューで
   Visual Studio Code を右クリックして「タスクバーにピン留めする」を選ぶ
+- キットのフォルダに `proxy.txt` があれば、そのプロキシを pip のユーザー設定
+  (`%APPDATA%\pip\pip.ini` の `[global]` の `proxy`) に書く (`python -m pip config --user set global.proxy` を使う)。
+  既に書いてあれば上書きし、ほかの設定はそのまま。`#` で始まる行と空行は飛ばす。
+  表示するときはパスワードを `***` にする。`proxy.txt` は配布用の zip には入っていないので各自が作る。
+  使うのは pip だけで、Python や VS Code のダウンロードは Windows のプロキシの設定のまま
 - `-ExecutionPolicy Bypass` は、ダウンロードした zip から展開したスクリプトを実行するため (この実行だけ)
 - 登録先: Windows PowerShell 5.1 と PowerShell 7 の両方のプロファイル (`$PROFILE.CurrentUserAllHosts`)
 - 書き換えるのはプロファイルの `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけ。
@@ -81,7 +90,7 @@ my-project\                    ← 対象プロジェクト
 - 同じフォルダの別のプロファイル (`Microsoft.PowerShell_profile.ps1`・`Microsoft.VSCode_profile.ps1`) に
   同じ名前の関数やエイリアスが残っていると、後から読み込まれるそちらが優先される。見つけたら場所を表示するので、
   古い定義を消して PowerShell を開き直す
-- `-Uninstall` で外す (Python・VS Code と PATH はそのまま)。`-Print` で書き込む内容だけ表示
+- `-Uninstall` で外す (Python・VS Code・PATH と pip のプロキシの設定はそのまま)。`-Print` で書き込む内容だけ表示
 - 関数を追加するときは、`install.ps1` の `$Functions` に 1 行足して `install.ps1` を実行し直す
   (関数の中身のスクリプトは `commands/` に置く)
 

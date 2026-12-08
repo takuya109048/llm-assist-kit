@@ -70,7 +70,7 @@ def run_install(
     return _result(r)
 
 
-def run_ps(shell: str, code: str) -> tuple[int, str]:
+def run_ps(shell: str, code: str, env: dict[str, str] | None = None) -> tuple[int, str]:
     """install.ps1 をドットソースしてから code を実行する (関数を差し替えて試すとき)
 
     引用符や日本語を確実に渡すため、UTF-8 (BOM 付き) の .ps1 に書いて -File で実行する。
@@ -88,6 +88,7 @@ def run_ps(shell: str, code: str) -> tuple[int, str]:
         r = subprocess.run(
             [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(file)],
             capture_output=True,
+            env=env,
             timeout=180,
         )
     return _result(r)

@@ -21,3 +21,6 @@ htmlcov/
 skills/apply-patch/.bin/
 # marp-slides スキルが zip から取り出した実行ファイル
 skills/marp-slides/.bin/
+
+# install.ps1 が pip に設定するプロキシ (各自が作る。配布用の zip にも入れない)
+/proxy.txt
