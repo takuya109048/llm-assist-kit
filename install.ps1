@@ -16,7 +16,8 @@ llm-assist-kit の初期設定: Python と VS Code を用意して PATH を通�
    (既に通っていれば何もしない)。今のウィンドウの PATH にも足す。
 4. VS Code が無ければ (Windows のみ) 公式のインストーラー (署名を確かめる) を現在のユーザーだけに入れる。
    エクスプローラーの右クリックに「Code で開く」(ファイル・フォルダ)、ファイルの関連付け、PATH への追加
-   (ターミナルで code . と打てる) も有効にする。既に入っていれば、右クリックの「Code で開く」が無いときだけ足す。
+   (ターミナルで code . と打てる)、デスクトップのショートカットも有効にする。タスクバーへのピン留めも試す
+   (Windows にプログラムから留める正式な方法が無いので、できなければ手で留める方法を表示する)。既に入っていれば、右クリックの「Code で開く」が無いときだけ足す。
    入っているかは「アプリと機能」への登録で判断する (アンインストール後に残ったフォルダは数えない)。
 5. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
    `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけを書き換えて関数を登録する
@@ -715,7 +716,7 @@ function Get-VSCodeInstallerUrl {
 }
 
 function Install-VSCode {
-    # 現在のユーザー用のインストーラーを、右クリックの「Code で開く」(ファイル・フォルダ)・
+    # 現在のユーザー用のインストーラーを、デスクトップのショートカット・右クリックの「Code で開く」(ファイル・フォルダ)・
     # ファイルの関連付け・PATH への追加を有効にして、画面を出さずに実行する
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $url = Get-VSCodeInstallerUrl
@@ -730,7 +731,7 @@ function Install-VSCode {
         Write-Host 'VS Code を入れています (現在のユーザーだけ。数分かかります)...'
         $installArgs = @(
             '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES',
-            '/MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath'
+            '/MERGETASKS=!runcode,desktopicon,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath'
         )
         $p = Start-Process -FilePath $file -ArgumentList $installArgs -Wait -PassThru
         if ($p.ExitCode -ne 0) {
@@ -779,8 +780,73 @@ function Add-VSCodeContextMenu {
     return $added.ToArray()
 }
 
+function Get-TaskbarPinFolder {
+    # タスクバーにピン留めしたアプリのショートカットが置かれるフォルダ
+    if (-not $env:APPDATA) { return $null }
+    return [IO.Path]::Combine($env:APPDATA, 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
+}
+
+function Test-TaskbarPinned([string]$Exe, [string]$Folder = (Get-TaskbarPinFolder)) {
+    # $Exe を指すショートカットがタスクバーにピン留めされているか
+    if (-not $Folder -or -not (Test-Path -LiteralPath $Folder -PathType Container)) { return $false }
+    try {
+        $wsh = New-Object -ComObject WScript.Shell
+    } catch {
+        return $false
+    }
+    foreach ($lnk in @(Get-ChildItem -LiteralPath $Folder -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+        try {
+            $target = $wsh.CreateShortcut($lnk.FullName).TargetPath
+        } catch {
+            continue
+        }
+        if ($target -and ($target -eq $Exe)) { return $true }
+    }
+    return $false
+}
+
+function Invoke-TaskbarPin([string]$Exe) {
+    # タスクバーにピン留めする。Windows 10 (1809 以降) / 11 はプログラムからのピン留めの正式な方法が無いので、
+    # エクスプローラーの「タスクバーにピン留めする」の処理 (Windows.taskbarpin) を一時的な右クリックの項目に
+    # つないで呼ぶ (非公開の仕組み。Windows の版や更新によっては何も起きない)
+    $command = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\Windows.taskbarpin'
+    $store = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($command)
+    if (-not $store) { return }
+    try {
+        $handler = [string]$store.GetValue('ExplorerCommandHandler')
+    } finally {
+        $store.Close()
+    }
+    if (-not $handler) { return }
+    $verb = 'Software\Classes\*\shell\{:}'
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($verb)
+    try {
+        $key.SetValue('ExplorerCommandHandler', $handler)
+        $key.Close()
+        $shell = New-Object -ComObject Shell.Application
+        $folder = $shell.Namespace([IO.Path]::GetDirectoryName($Exe))
+        $item = $folder.ParseName([IO.Path]::GetFileName($Exe))
+        $item.InvokeVerb('{:}')
+        Start-Sleep -Milliseconds 500
+    } finally {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($verb, $false)
+    }
+}
+
+function Add-VSCodeTaskbarPin([string]$CodeExe) {
+    # VS Code をタスクバーにピン留めする。'pinned' (済んでいた)・'added' (留めた)・'failed' (できなかった) を返す
+    if (Test-TaskbarPinned $CodeExe) { return 'pinned' }
+    try {
+        Invoke-TaskbarPin $CodeExe
+    } catch {
+        return 'failed'
+    }
+    if (Test-TaskbarPinned $CodeExe) { return 'added' }
+    return 'failed'
+}
+
 function Initialize-VSCode {
-    # VS Code が無ければ入れ、右クリックの「Code で開く」がそろっているようにする。失敗しても続ける
+    # VS Code が無ければ入れ、右クリックの「Code で開く」とタスクバーのピン留めがそろっているようにする。失敗しても続ける
     try {
         $code = Find-VSCode
         if (-not $code) {
@@ -801,6 +867,13 @@ function Initialize-VSCode {
             Write-Host "エクスプローラーの右クリックに「Code で開く」を足しました ($($added -join '・'))"
         }
         Write-Host '  Windows 11 では右クリックの「その他のオプションを確認」の中に出ます。'
+        $pin = Add-VSCodeTaskbarPin $code
+        if ($pin -eq 'added') {
+            Write-Host 'VS Code をタスクバーにピン留めしました'
+        } elseif ($pin -eq 'failed') {
+            Write-Host '注意: VS Code をタスクバーにピン留めできませんでした (この Windows ではプログラムから留められません)。'
+            Write-Host '  スタートメニューで Visual Studio Code を右クリックし、「タスクバーにピン留めする」を選んでください。'
+        }
     } catch {
         Write-Host "注意: VS Code を用意できませんでした: $($_.Exception.Message)"
         Write-Host '  関数の登録は続けます。-NoVSCode を付けると VS Code の用意を省きます。'
