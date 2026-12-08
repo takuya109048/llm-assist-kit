@@ -1,6 +1,7 @@
 # 取得例
 
-`ctx.py` で擬似プロジェクトを取得した実例です。
+`ctx.py` で擬似プロジェクトを取得した実例です。スキルはキットの [`skills/`](../skills/) (プロジェクトの外) にあるものを使い、
+キットは `C:/tools/llm-assist-kit` に置いたものとして表しています (実際の場所はマシンごとに違う)。
 
 | パス | 内容 |
 | --- | --- |
@@ -9,9 +10,6 @@
 | [`sample-llm-answer.md`](sample-llm-answer.md) | LLM の回答の例(apply-patch スキルに従った、パッチを適用する PowerShell コマンド入り) |
 | [`sample-run-result.md`](sample-run-result.md) | その回答のパッチを `ctx.py run` 経由で `--dry-run` した結果(LLM に貼り返す内容そのもの) |
 | [`marp-slides-example.pptx`](marp-slides-example.pptx) | marp-slides スキルの見本 [`example.md`](../skills/marp-slides/example.md) (表紙と全レイアウト) を、文字・表・図を PowerPoint で編集できる形で書き出した PPTX |
-
-スキルはキットの [`skills/`](../skills/) にあるもの (プロジェクトの外) を使っています。
-キットの場所はマシンごとに違うので、例では `C:/tools/llm-assist-kit` に置いたものとして表しています。
 
 ## 取得コマンド
 
@@ -50,7 +48,7 @@ PS> ctx --list
 
 ## `.ctxignore` の全パターン
 
-[`sample-project/.ctxignore`](sample-project/.ctxignore) では、使えるパターンをすべて 1 回ずつ使っています。
+[`sample-project/.ctxignore`](sample-project/.ctxignore) は、使えるパターンをすべて 1 回ずつ使い、
 各パターンに「除外されるファイル」と「似ているが出力に入るファイル」を用意しています。
 
 | # | パターン | 意味 | 除外される | 出力に入る |
@@ -76,16 +74,15 @@ PS> ctx --list
 | `.env.example` | 既定の秘密情報パターン `.env.*` |
 | `assets/logo.png` | 既定の画像パターン `*.png` |
 
-`.ctxignore` が効くのは取得するフォルダ直下のものだけです(サブフォルダの `.ctxignore` は読みません)。
+効くのは取得するフォルダ直下の `.ctxignore` だけです (サブフォルダの `.ctxignore` は読みません)。
 
 ## スキルとスクリプト実行の流れ
 
-[`sample-context.md`](sample-context.md) の「# スキル」欄に、キットのスキル (`apply-patch`、`marp-slides`) の `SKILL.md` が入っています。
-`${SKILL_DIR}` と `${CTX}` は実際のパス (`C:/tools/llm-assist-kit/...`) に置き換わっているので、
-LLM はそのまま実行できるコマンドを示せます。スキルのスクリプトはプロジェクトの外にあるので、
-ツリーやソースコード欄には入りません。
+[`sample-context.md`](sample-context.md) の「# スキル」欄に、キットのスキル (`apply-patch`・`compress-doc`・`marp-slides`) の
+`SKILL.md` が入っています。`${SKILL_DIR}` と `${CTX}` は実際のパス (`C:/tools/llm-assist-kit/...`) に置き換わっているので、
+LLM はそのまま実行できるコマンドを示せます。スキルのスクリプトはプロジェクトの外にあるので、ツリーやソースコード欄には入りません。
 
-チャットでのやり取りは次のようになります。
+チャットでのやり取り:
 
 1. ユーザー: `ctx` でコピーしたコンテキストを貼り、「TaskStore にタスクを削除する機能を追加して」と依頼
 2. LLM: apply-patch スキルに従い、パッチを埋め込んだ PowerShell コマンドを 1 つのコードブロックで出す
@@ -93,22 +90,23 @@ LLM はそのまま実行できるコマンドを示せます。スキルのス�
 3. ユーザー: そのブロックをプロジェクトのフォルダの PowerShell に貼って実行 → パッチが適用され、結果がクリップボードに入る
 4. ユーザー: 結果をチャットに貼るか、そのまま次の依頼をする (貼らなければ、LLM は適用済みとして続ける)
 
-[`sample-run-result.md`](sample-run-result.md) は、その回答のパッチを `--dry-run` で確かめた結果です
-(擬似プロジェクトを書き換えないように `--dry-run` にしています)。
+[`sample-run-result.md`](sample-run-result.md) は、擬似プロジェクトを書き換えないように、その回答のパッチを
+`--dry-run` で確かめた結果です。
 
 ```powershell
 cd examples/sample-project
 python C:\tools\llm-assist-kit\ctx.py run -- python C:/tools/llm-assist-kit/skills/apply-patch/apply.py -f ../sample-llm-answer.md --dry-run
 ```
 
-テスト (`tests/test_example.py`) では、この回答のパッチを擬似プロジェクトのコピーに実際に適用し、
-擬似プロジェクトのテストが通ることも確認しています。
-
 ## 例の更新
 
-`tests/test_example.py` が `sample-context.md` / `sample-run-result.md` / 上の `--list` の例と実際の出力の一致、上の表のとおりに含まれる/除外されること、
-`.ctxignore` の全パターンにテストケースがあることを確認しています。
-出力形式を意図して変えたときは次で作り直してください。
+`tests/test_example.py` で次を確かめています。
+
+- `sample-context.md` / `sample-run-result.md` / 上の `--list` の例が、実際の出力と一致する
+- 上の表のとおりに含まれる / 除外される。`.ctxignore` の全パターンにテストケースがある
+- 回答のパッチを擬似プロジェクトのコピーに実際に適用すると、擬似プロジェクトのテストが通る
+
+出力形式を意図して変えたときは、次で作り直してください。
 
 ```bash
 CTX_UPDATE_EXAMPLE=1 pytest tests/test_example.py
