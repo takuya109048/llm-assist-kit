@@ -34,24 +34,31 @@ my-project\                    ← 対象プロジェクト
 └── src\ ...
 ```
 
-キットのフォルダで次を 1 回実行すると、PowerShell のプロファイルに `ctx` などの関数が登録され、
-どのフォルダからでも使えます。
+キットのフォルダで次を 1 回実行すると、Python の用意と PATH の設定をしたうえで、PowerShell のプロファイルに
+`ctx` などの関数が登録され、どのフォルダからでも使えます。
 
 ```powershell
 cd C:\tools\llm-assist-kit
-python install.py
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
+- Python 3.11 以上を探し (py ランチャー、PATH の `python`、`%LOCALAPPDATA%\Programs\Python` など)、
+  無ければ python.org の公式インストーラーで現在のユーザーだけに入れる (管理者の権限は不要。既定は 3.13 の最新。
+  `-PythonVersion 3.12` などで変えられる。`-NoInstallPython` で入れない。`-Python <python.exe>` で使う Python を指定)
+- その Python のフォルダと `Scripts` フォルダを、ユーザーの環境変数 `PATH` に足す (通っていれば何もしない)。
+  新しく開いた PowerShell で `python` と打てるようになる
+- `-ExecutionPolicy Bypass` は、ダウンロードした zip から展開したスクリプトを実行するため (この実行だけ)。
+  プロファイルの登録は `install.py` が行うので、Python があれば `python install.py` でも同じ
 - 登録先: Windows PowerShell 5.1 と PowerShell 7 の両方のプロファイル (`$PROFILE.CurrentUserAllHosts`)
 - 書き換えるのはプロファイルの `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけ。
   何度実行しても同じ。キットのフォルダを移したら、もう一度実行する
 - 実行ポリシーが `Restricted` だとプロファイルが読み込まれない。そのときは注意と、直すコマンドを表示する
-  (`python install.py --set-execution-policy` で、現在のユーザーだけ `RemoteSigned` にもできる)
+  (`-SetExecutionPolicy` (`python install.py` なら `--set-execution-policy`) を付けると、現在のユーザーだけ `RemoteSigned` にもできる)
 - 同じフォルダの別のプロファイル (`Microsoft.PowerShell_profile.ps1`・`Microsoft.VSCode_profile.ps1`) に
   同じ名前の関数やエイリアスが残っていると、後から読み込まれるそちらが優先される。見つけたら場所を表示するので、
   古い定義を消して PowerShell を開き直す
-- `python install.py --uninstall` で外す。`--print` で書き込む内容だけ表示
-- 関数を追加するときは、`install.py` の `FUNCTIONS` に 1 行足して `python install.py` を実行し直す
+- `-Uninstall` (`--uninstall`) で外す。`-Print` (`--print`) で書き込む内容だけ表示
+- 関数を追加するときは、`install.py` の `FUNCTIONS` に 1 行足して `install.ps1` (または `python install.py`) を実行し直す
   (関数の中身のスクリプトは `commands/` に置く)
 
 | 関数 | 内容 |

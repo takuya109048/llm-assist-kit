@@ -1,5 +1,8 @@
 """llm-assist-kit の初期設定: PowerShell のプロファイルに関数 (ctx など) を登録する
 
+ふだんは install.ps1 から呼ばれる (install.ps1 が Python を用意し PATH を通してから、これを実行する)。
+Python があれば直接実行してもよい。
+
 使い方 (キットのフォルダで):
     python install.py                        # 登録 (何度実行しても同じ。キットを移したら再実行)
     python install.py --uninstall            # 登録した関数を外す
