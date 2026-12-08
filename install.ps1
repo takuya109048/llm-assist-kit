@@ -3,8 +3,8 @@
 llm-assist-kit の初期設定: Python を用意して PATH を通し、PowerShell のプロファイルに関数 (ctx など) を登録する
 
 .DESCRIPTION
-キットのフォルダで次のように実行する (ダウンロードした zip から展開したスクリプトも動くよう、
-実行ポリシーはこの実行だけ Bypass にする):
+キットを好きな場所に展開し、エクスプローラーでそのフォルダを右クリックして「ターミナルで開く」を選び、
+次を入力する (ダウンロードした zip から展開したスクリプトも動くよう、実行ポリシーはこの実行だけ Bypass にする):
 
     powershell -ExecutionPolicy Bypass -File .\install.ps1
 
