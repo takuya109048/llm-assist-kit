@@ -42,9 +42,10 @@ PS> ctx --list
      100 tok  web/app.js
       49 tok  web/index.html
        skill  apply-patch  (C:/tools/llm-assist-kit/skills/apply-patch/SKILL.md)
+       skill  compress-doc  (C:/tools/llm-assist-kit/skills/compress-doc/SKILL.md)
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
 
-17 ファイル / スキル 2 / 推定 12,523 トークン
+17 ファイル / スキル 3 / 推定 15,667 トークン
 ```
 
 ## `.ctxignore` の全パターン
