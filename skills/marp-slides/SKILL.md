@@ -19,6 +19,8 @@ description: スライド (プレゼン資料) を頼まれたら、Marp の Mar
   `'@ | python ${CTX} run -- python ${SKILLS_DIR}/compress-doc/check.py --source "<資料のパス>"` にします
   (`slideinit` の行は今までどおりパッチの前に入れます)。スライドを資料と照らし合わせた結果が
   実行結果に付くので、compress-doc スキルの「結果を受けて」に従って直します
+- 作ったスライドを「圧縮して」「枚数を減らして」と頼まれたら、compress-doc スキルの「スライドを圧縮する」に従い、
+  スライドどうしをまとめて重複をなくします
 
 ### 新しく作るとき (最初の 1 回は slideinit もいっしょに)
 

@@ -1249,3 +1249,184 @@ def test_marp_slides_follow_compress_doc():
     )
     assert "compress-doc スキル" in body
     assert "${SKILLS_DIR}/compress-doc/check.py --source" in body
+
+
+# ---------------------------------------------------------------------------
+# スライドの圧縮 (枚数・消えた画像・形の崩れ・入りきらないスライド)
+# ---------------------------------------------------------------------------
+
+DECK_HEAD = """\
+---
+marp: true
+theme: kit-slides
+paginate: true
+---
+
+<!-- _class: cover -->
+
+![bg](assets/background.png)
+
+# 検証環境の見直し
+
+インフラ課
+2026年12月8日
+"""
+
+DECK = (
+    DECK_HEAD
+    + """
+---
+
+## サーバー A について
+
+- サーバー A は Web サーバーです
+- 担当者は田中さんです
+
+---
+
+## サーバー B について
+
+- サーバー B は DB サーバーです
+- 担当者は佐藤さんです
+
+---
+
+<!-- _class: image -->
+
+## 今後の進め方
+
+![](assets/flow.svg)
+"""
+)
+
+DECK_GOOD = (
+    DECK_HEAD
+    + """
+---
+
+<!-- _class: table -->
+
+## サーバー
+
+| サーバー | 用途 | 担当 |
+| --- | --- | --- |
+| A | Web サーバー | 田中さん |
+| B | DB サーバー | 佐藤さん |
+
+---
+
+<!-- _class: image -->
+
+## 今後の進め方
+
+![](assets/flow.svg)
+"""
+)
+
+needs_marp = pytest.mark.skipif(
+    check.load_marp() is None, reason="marp-slides スキルが無い"
+)
+
+
+@pytest.fixture
+def deck_dir(tmp_path: Path) -> Path:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    marp_assets = SKILL.parent / "marp-slides" / "assets"
+    for name in ("background.png", "logo.png"):
+        (assets / name).write_bytes((marp_assets / name).read_bytes())
+    (assets / "flow.svg").write_bytes((marp_assets / "example-flow.svg").read_bytes())
+    return tmp_path
+
+
+def slide_report(deck_dir: Path, new: str, old: str = DECK) -> str:
+    path = deck_dir / "deck.md"
+    path.write_text(new, encoding="utf-8")
+    return check.report("deck.md", old, new, new_path=path)
+
+
+@needs_marp
+def test_compressed_slides_report(deck_dir: Path):
+    out = slide_report(deck_dir, DECK_GOOD)
+    assert "- スライドの枚数: 4 → 3" in out
+    assert "消えた画像" not in out
+    assert "- スライドの形の崩れ: なし" in out
+    assert "- 入りきらないスライド: なし" in out
+    assert "- 要確認の文: なし" in out
+
+
+@needs_marp
+def test_slides_lost_image(deck_dir: Path):
+    without = DECK_GOOD.split("\n---\n\n<!-- _class: image -->")[0] + "\n"
+    out = slide_report(deck_dir, without)
+    assert (
+        "- 消えた画像・図 (元のスライドにあって、圧縮後に無いもの): `assets/flow.svg`"
+        in out
+    )
+
+
+@needs_marp
+@pytest.mark.parametrize(
+    ("before", "after", "problem"),
+    [
+        (
+            "<!-- _class: cover -->\n",
+            "",
+            "1 枚目が表紙 (`<!-- _class: cover -->`) ではない",
+        ),
+        (
+            "## サーバー\n",
+            "## サーバー\n\n## 補足\n",
+            "`## タイトル` が 2 個 (1 個にする)",
+        ),
+        ("<!-- _class: table -->", "<!-- _class: cols -->", "cols の `###` が 0 個"),
+        ("## サーバー\n", "# サーバー\n", "`#` の見出しは表紙だけ"),
+    ],
+)
+def test_slides_broken_structure(deck_dir: Path, before: str, after: str, problem: str):
+    bad = DECK_GOOD.replace(before, after, 1)
+    assert bad != DECK_GOOD
+    out = slide_report(deck_dir, bad)
+    assert "- スライドの形の崩れ (marp-slides の決まりと違うもの): " in out
+    assert problem in out
+
+
+@needs_marp
+def test_slides_that_do_not_fit(deck_dir: Path):
+    many = "\n".join(
+        f"- 項目 {i}: サーバーごとの詳しい説明を、ひとつのスライドにまとめてしまった例です"
+        for i in range(16)
+    )
+    bad = DECK_GOOD.replace(
+        "| B | DB サーバー | 佐藤さん |\n",
+        "| B | DB サーバー | 佐藤さん |\n\n" + many + "\n",
+    )
+    bad = bad.replace("<!-- _class: table -->\n\n", "")
+    out = slide_report(deck_dir, bad)
+    assert (
+        "- 入りきらないスライド (書き出しで文字が小さくなる。まとめすぎなら分ける・削る): 1 枚"
+        in out
+    )
+    assert "  - 2 枚目「サーバー」: " in out and "% に縮小" in out
+
+
+def test_slide_checks_are_skipped_for_documents():
+    out = check.report("a.md", ORIGINAL, GOOD)
+    assert "スライド" not in out
+
+
+def test_skill_covers_compressing_slides():
+    body = skill_body()
+    for words in [
+        "### スライドを圧縮する",
+        "**入りきらないならまとめない**",
+        "**アジェンダ・まとめのスライドは残す**",
+        "**図・画像を落とさない**",
+        "`table` レイアウトの 1 枚の表にする",
+        "**入りきらないスライド**",
+    ]:
+        assert words in body, words
+    _, marp_body = ctx.parse_frontmatter(
+        ctx.read_text(SKILL.parent / "marp-slides" / "SKILL.md")
+    )
+    assert "「スライドを圧縮する」" in marp_body
