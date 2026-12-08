@@ -23,7 +23,7 @@ SHELLS = [ps for ps in install.POWERSHELLS if shutil.which(ps)]
 def run_ps1(
     shell: str, *args: str, env: dict[str, str] | None = None
 ) -> tuple[int, str]:
-    exe = shutil.which(shell)
+    exe = shell if os.path.isabs(shell) else shutil.which(shell)
     assert exe
     r = subprocess.run(
         [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), *args],
@@ -119,18 +119,24 @@ def test_rejects_unusable_python(shell: str, tmp_path: Path):
 def test_no_python_without_install(shell: str, tmp_path: Path):
     """Python が見つからず、入れないように指定したときはエラーで終わる"""
     need(shell)
-    exe = shutil.which(shell)
-    assert exe
+    which = shutil.which(shell)
+    assert which
+    # /usr/bin/pwsh などはリンクで、そのフォルダには python もあるので、本体のフォルダを使う
+    exe = os.path.realpath(which)
+    folder = Path(exe).parent
+    if any(
+        (folder / n).exists()
+        for n in ("py", "py.exe", "python", "python.exe", "python3")
+    ):
+        pytest.skip("PowerShell と同じフォルダに Python がある")
     env = dict(os.environ)
     # PowerShell 自身のフォルダだけを残し、Python を探す場所を空のフォルダにする
-    env["PATH"] = str(Path(exe).parent)
+    env["PATH"] = str(folder)
     env["LOCALAPPDATA"] = str(tmp_path)
     env["PROGRAMFILES"] = str(tmp_path)
-    if sys.platform == "win32":
-        # py ランチャーと python.exe が PowerShell と同じフォルダに無いことを確かめる
-        folder = Path(exe).parent
-        if any((folder / n).exists() for n in ("py.exe", "python.exe")):
-            pytest.skip("PowerShell と同じフォルダに Python がある")
-    code, out = run_ps1(shell, "-NoInstallPython", env=env)
+    # 万一 Python が見つかっても、本当のプロファイルには書かない
+    profile = tmp_path / "profile.ps1"
+    code, out = run_ps1(exe, "-NoInstallPython", "-ProfilePath", str(profile), env=env)
     assert code == 1, out
     assert "が見つかりません" in out
+    assert not profile.exists()
