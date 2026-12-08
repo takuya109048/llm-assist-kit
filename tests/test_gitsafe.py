@@ -13,10 +13,9 @@ from pathlib import Path
 
 import gitsafe
 import pytest
+from ps_install import KIT
 
-import install
-
-COMMANDS = install.KIT / "commands"
+COMMANDS = KIT / "commands"
 
 ERROR = """\
 fatal: detected dubious ownership in repository at 'C:/Box/my_project/生産計画／容器'
@@ -102,7 +101,7 @@ def test_ctx_does_not_crash(foreign: tuple[Path, dict[str, str]]):
     root, env = foreign
     (root / "a.py").write_text("print(1)\n", encoding="utf-8")
     code, out = run(
-        [sys.executable, str(install.KIT / "ctx.py"), "--stdout", "--no-skills"],
+        [sys.executable, str(KIT / "ctx.py"), "--stdout", "--no-skills"],
         root,
         env,
     )

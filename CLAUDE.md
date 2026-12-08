@@ -47,12 +47,12 @@ poetry、conda は使わないでください。ロックファイルはあり�
 - モジュールを実行する: `python -m module_name`
 - ツールを実行する: `python ctx.py --list` (プレビュー) または `python ctx.py --stdout`
 - コマンドを実行し、その結果を LLM 用にコピーする: `python ctx.py run -- <command>`
-- 初期設定: `install.ps1` (Windows PowerShell 5.1 でも動く書き方にし、UTF-8 の BOM 付きで保存する) が
-  Python 3.11 以上を探し、無ければ python.org のインストーラーで現在のユーザーに入れ、ユーザーの PATH を
-  通してから `install.py` を呼ぶ。
-- PowerShell 関数 (`ctx` など) をユーザーのプロファイルに登録する:
-  `python install.py` (`--print` でブロックを表示、`--uninstall` で削除)。
-  関数を追加するには、`install.py` の `FUNCTIONS` に `PSFunction` を追加する。
+- 初期設定: `powershell -ExecutionPolicy Bypass -File .\install.ps1`。Python 3.11 以上を探し、無ければ
+  python.org のインストーラーで現在のユーザーに入れ、ユーザーの PATH を通してから、PowerShell 関数 (`ctx` など)
+  をユーザーのプロファイルに登録する (`-Print` でブロックを表示、`-Uninstall` で削除)。
+  `install.ps1` は Windows PowerShell 5.1 でも動く書き方にし、UTF-8 の BOM 付きで保存する。
+  テストは `tests/ps_install.py` 経由で PowerShell から動かす (ドットソースすると関数を定義するだけ)。
+  関数を追加するには、`install.ps1` の `$Functions` に `New-PSFunction` の行を追加する。
   関数はこのキット内の標準ライブラリのみの Python スクリプトを指すこと。新しい
   関数用スクリプトは `commands/` に置く (例: `commands/addcommit.py`)。
 
