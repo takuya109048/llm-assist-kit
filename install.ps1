@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-llm-assist-kit の初期設定: Python を用意して PATH を通し、PowerShell のプロファイルに関数 (ctx など) を登録する
+llm-assist-kit の初期設定: Python と VS Code を用意して PATH を通し、PowerShell のプロファイルに関数 (ctx など) を登録する
 
 .DESCRIPTION
 キットを好きな場所に展開し、エクスプローラーでそのフォルダを右クリックして「ターミナルで開く」を選び、
@@ -14,7 +14,10 @@ llm-assist-kit の初期設定: Python を用意して PATH を通し、PowerShe
    現在のユーザーだけに入れる。管理者の権限は要らない。
 3. その Python のフォルダと Scripts フォルダを、ユーザーの環境変数 PATH の先頭に足す
    (既に通っていれば何もしない)。今のウィンドウの PATH にも足す。
-4. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
+4. VS Code が無ければ (Windows のみ) 公式のインストーラー (署名を確かめる) を現在のユーザーだけに入れる。
+   エクスプローラーの右クリックに「Code で開く」(ファイル・フォルダ)、ファイルの関連付け、PATH への追加
+   (ターミナルで code . と打てる) も有効にする。既に入っていれば、右クリックの「Code で開く」が無いときだけ足す。
+5. プロファイル (Windows PowerShell 5.1 と PowerShell 7 の両方) の中の
    `# >>> llm-assist-kit >>>` 〜 `# <<< llm-assist-kit <<<` の範囲だけを書き換えて関数を登録する
    (何度実行しても同じ。キットを移したら再実行)。同じフォルダの別のプロファイル
    (Microsoft.PowerShell_profile.ps1 など) に同じ名前の関数やエイリアスが残っていると、
@@ -26,7 +29,7 @@ llm-assist-kit の初期設定: Python を用意して PATH を通し、PowerShe
 このファイルはドットソース (. .\install.ps1) すると関数を定義するだけで、何も実行しない (テスト用)。
 
 .PARAMETER Uninstall
-登録した関数を外す (Python と PATH はそのまま)。
+登録した関数を外す (Python・VS Code と PATH はそのまま)。
 
 .PARAMETER Print
 プロファイルに書き込む内容を表示するだけ (何も変えない)。
@@ -46,6 +49,9 @@ Python が見つからなくても入れずに終わる。
 .PARAMETER NoPathChange
 ユーザーの環境変数 PATH を変えない。
 
+.PARAMETER NoVSCode
+VS Code を入れず、右クリックの「Code で開く」も足さない。
+
 .PARAMETER ProfilePath
 書き込むプロファイル (複数可。既定: 見つかった PowerShell すべての $PROFILE.CurrentUserAllHosts)。
 #>
@@ -58,6 +64,7 @@ param(
     [string]$PythonVersion = '3.13',
     [switch]$NoInstallPython,
     [switch]$NoPathChange,
+    [switch]$NoVSCode,
     [string[]]$ProfilePath
 )
 
@@ -615,6 +622,132 @@ function Find-Profiles {
 }
 
 # ---------------------------------------------------------------------------
+# VS Code (Windows、現在のユーザーだけ)。エクスプローラーの右クリックに「Code で開く」を付ける
+# ---------------------------------------------------------------------------
+
+function Find-VSCode {
+    # Code.exe のパス。無ければ $null
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($env:LOCALAPPDATA) { $candidates.Add((Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe')) }
+    if ($env:ProgramFiles) { $candidates.Add((Join-Path $env:ProgramFiles 'Microsoft VS Code\Code.exe')) }
+    $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if ($x86) { $candidates.Add((Join-Path $x86 'Microsoft VS Code\Code.exe')) }
+    # PATH の code (…\Microsoft VS Code\bin\code.cmd) から本体をたどる
+    foreach ($cmd in @(Get-Command code -CommandType Application -All -ErrorAction SilentlyContinue)) {
+        $candidates.Add((Join-Path (Split-Path -Parent (Split-Path -Parent $cmd.Path)) 'Code.exe'))
+    }
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
+    }
+    return $null
+}
+
+function Get-VSCodeInstallerUrl {
+    $arch = $env:PROCESSOR_ARCHITEW6432
+    if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+    switch ($arch) {
+        'ARM64' { return 'https://update.code.visualstudio.com/latest/win32-arm64-user/stable' }
+        'AMD64' { return 'https://update.code.visualstudio.com/latest/win32-x64-user/stable' }
+        default { throw "この Windows ($arch) で使える VS Code はありません" }
+    }
+}
+
+function Install-VSCode {
+    # 現在のユーザー用のインストーラーを、右クリックの「Code で開く」(ファイル・フォルダ)・
+    # ファイルの関連付け・PATH への追加を有効にして、画面を出さずに実行する
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $url = Get-VSCodeInstallerUrl
+    $file = Join-Path ([IO.Path]::GetTempPath()) 'VSCodeUserSetup.exe'
+    Write-Host "VS Code をダウンロードしています: $url"
+    Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
+    try {
+        $sig = Get-AuthenticodeSignature -FilePath $file
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "ダウンロードしたインストーラーの署名を確かめられません ($($sig.Status)): $file"
+        }
+        Write-Host 'VS Code を入れています (現在のユーザーだけ。数分かかります)...'
+        $installArgs = @(
+            '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES',
+            '/MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath'
+        )
+        $p = Start-Process -FilePath $file -ArgumentList $installArgs -Wait -PassThru
+        if ($p.ExitCode -ne 0) {
+            throw "VS Code のインストーラーが失敗しました (終了コード $($p.ExitCode))"
+        }
+    } finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Add-VSCodeContextMenu {
+    # エクスプローラーの右クリックに「Code で開く」を足す (VS Code のインストーラーと同じ場所・同じ名前)。
+    # 既にあるもの (インストーラーが足したもの) は変えない。足したものの説明を返す
+    param(
+        [string]$CodeExe,
+        [string]$ClassesKey = 'Software\Classes',  # HKEY_CURRENT_USER の下
+        [switch]$Force  # 既にあっても書く (テスト用)
+    )
+    $entries = @(
+        @{ Key = '*\shell\VSCode'; Arg = '%1'; Label = 'ファイル' },
+        @{ Key = 'Directory\shell\VSCode'; Arg = '%V'; Label = 'フォルダ' },
+        @{ Key = 'Directory\Background\shell\VSCode'; Arg = '%V'; Label = 'フォルダの中の空いている所' }
+    )
+    $added = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $entries) {
+        if (-not $Force) {
+            $existing = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey($e.Key)
+            if ($existing) {
+                $existing.Close()
+                continue
+            }
+        }
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$ClassesKey\$($e.Key)")
+        try {
+            $key.SetValue('', 'Code で開く')
+            $key.SetValue('Icon', "`"$CodeExe`"")
+            $command = $key.CreateSubKey('command')
+            try {
+                $command.SetValue('', "`"$CodeExe`" `"$($e.Arg)`"")
+            } finally {
+                $command.Close()
+            }
+        } finally {
+            $key.Close()
+        }
+        $added.Add($e.Label)
+    }
+    return $added.ToArray()
+}
+
+function Initialize-VSCode {
+    # VS Code が無ければ入れ、右クリックの「Code で開く」がそろっているようにする。失敗しても続ける
+    try {
+        $code = Find-VSCode
+        if (-not $code) {
+            Install-VSCode
+            $code = Find-VSCode
+            if (-not $code) { throw 'VS Code を入れましたが見つかりません' }
+            # 今のウィンドウでも code コマンドを使えるようにする (インストーラーはユーザーの PATH に足している)
+            $bin = [IO.Path]::Combine([IO.Path]::GetDirectoryName($code), 'bin')
+            if (@(Split-PathList $env:Path | ForEach-Object { ConvertTo-PathKey $_ }) -notcontains (ConvertTo-PathKey $bin)) {
+                $env:Path = $bin + ';' + $env:Path
+            }
+            Write-Host "VS Code を入れました: $code"
+        } else {
+            Write-Host "VS Code: $code"
+        }
+        $added = @(Add-VSCodeContextMenu $code)
+        if ($added.Count -gt 0) {
+            Write-Host "エクスプローラーの右クリックに「Code で開く」を足しました ($($added -join '・'))"
+        }
+        Write-Host '  Windows 11 では右クリックの「その他のオプションを確認」の中に出ます。'
+    } catch {
+        Write-Host "注意: VS Code を用意できませんでした: $($_.Exception.Message)"
+        Write-Host '  関数の登録は続けます。-NoVSCode を付けると VS Code の用意を省きます。'
+    }
+}
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -649,6 +782,7 @@ function Invoke-Install {
         [string]$PythonVersion = '3.13',
         [switch]$NoInstallPython,
         [switch]$NoPathChange,
+        [switch]$NoVSCode,
         [string[]]$ProfilePath
     )
     $block = $null
@@ -662,6 +796,7 @@ function Invoke-Install {
         }
         Write-Host "Python: $($py.Version) ($($py.Exe))"
         if ($OnWindows -and -not $NoPathChange) { Add-PythonToPath $py.Exe }
+        if ($OnWindows -and -not $NoVSCode) { Initialize-VSCode }
         Write-Host ''
     }
 

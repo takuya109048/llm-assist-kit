@@ -46,11 +46,23 @@ def _result(r: subprocess.CompletedProcess[bytes]) -> tuple[int, str]:
 def run_install(
     shell: str, *args: str, env: dict[str, str] | None = None
 ) -> tuple[int, str]:
-    """install.ps1 を -File で実行する (shell は名前か実行ファイルのパス)"""
+    """install.ps1 を -File で実行する (shell は名前か実行ファイルのパス)
+
+    VS Code を入れたり右クリックの設定を変えたりしないよう、いつも -NoVSCode を付ける。
+    """
     exe = shell if Path(shell).is_absolute() else shutil.which(shell)
     assert exe
     r = subprocess.run(
-        [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), *args],
+        [
+            exe,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPT),
+            "-NoVSCode",
+            *args,
+        ],
         capture_output=True,
         env=env,
         timeout=180,
