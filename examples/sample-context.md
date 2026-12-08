@@ -36,7 +36,7 @@
 
 - 説明: ファイルの修正・新規作成・追加・削除・移動は、必ずパッチを埋め込んだ PowerShell コマンドとして出し、ユーザーに実行してもらう
 - フォルダ: `C:/tools/llm-assist-kit/skills/apply-patch/`
-- ファイル: `C:/tools/llm-assist-kit/skills/apply-patch/apply.py`, `C:/tools/llm-assist-kit/skills/apply-patch/apply_patch.zip`
+- ファイル: `C:/tools/llm-assist-kit/skills/apply-patch/apply.py`, `C:/tools/llm-assist-kit/skills/apply-patch/apply_patch.zip`, `C:/tools/llm-assist-kit/skills/apply-patch/README.md`
 
 ### 守ること (必須)
 
@@ -178,7 +178,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 - 説明: 文書 (Marp のスライドを含む) の文章が長いので圧縮して (短くして・要点だけにして) と頼まれたら、文書の構成を組み替えて重複をなくし、情報を落とさずに要点が見える形へ書き換え、ファイルを置き換えるパッチを出す。文書やスライドを新しく書く・書き足すときも、最初から同じ決まりで書き、もとにした資料があれば資料と照らし合わせる
 - フォルダ: `C:/tools/llm-assist-kit/skills/compress-doc/`
-- ファイル: `C:/tools/llm-assist-kit/skills/compress-doc/check.py`
+- ファイル: `C:/tools/llm-assist-kit/skills/compress-doc/check.py`, `C:/tools/llm-assist-kit/skills/compress-doc/README.md`
 
 ### いつ使うか
 
@@ -567,7 +567,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 - 説明: スライド (プレゼン資料) を頼まれたら、Marp の Markdown を決まった形 (表紙 + ヘッダー/フッター付きの本文) で作り、PDF などに書き出すコマンドを示す
 - フォルダ: `C:/tools/llm-assist-kit/skills/marp-slides/`
-- ファイル: `C:/tools/llm-assist-kit/skills/marp-slides/assets/background.png`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/example-flow.svg`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/logo.png`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/placeholder.svg`, `C:/tools/llm-assist-kit/skills/marp-slides/build.py`, `C:/tools/llm-assist-kit/skills/marp-slides/editable_pptx.py`, `C:/tools/llm-assist-kit/skills/marp-slides/example.md`, `C:/tools/llm-assist-kit/skills/marp-slides/marp.zip`, `C:/tools/llm-assist-kit/skills/marp-slides/theme.css`
+- ファイル: `C:/tools/llm-assist-kit/skills/marp-slides/assets/background.png`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/example-flow.svg`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/logo.png`, `C:/tools/llm-assist-kit/skills/marp-slides/assets/placeholder.svg`, `C:/tools/llm-assist-kit/skills/marp-slides/build.py`, `C:/tools/llm-assist-kit/skills/marp-slides/editable_pptx.py`, `C:/tools/llm-assist-kit/skills/marp-slides/example.md`, `C:/tools/llm-assist-kit/skills/marp-slides/marp.zip`, `C:/tools/llm-assist-kit/skills/marp-slides/README.md`, `C:/tools/llm-assist-kit/skills/marp-slides/theme.css`
 
 ### いつ使うか
 
