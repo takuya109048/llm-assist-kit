@@ -91,6 +91,7 @@ def test_release_contains_licenses():
         "CHANGELOG.md",
         "skills/apply-patch/apply_patch.zip",
         "skills/marp-slides/marp.zip",
+        "skills/pfd/pfd.zip",
     ):
         assert name in files
     assert not any(f.startswith("examples/") for f in files)

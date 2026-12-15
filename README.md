@@ -51,7 +51,8 @@ C:\tools\llm-assist-kit\      ← キット (例。好きな場所でよい)
 └── skills\                    ← スキル (どのプロジェクトでも使う)
     ├── apply-patch\README.md, SKILL.md, apply.py, apply_patch.zip
     ├── compress-doc\README.md, SKILL.md, check.py
-    └── marp-slides\README.md, SKILL.md, build.py, editable_pptx.py, theme.css, marp.zip, assets\
+    ├── marp-slides\README.md, SKILL.md, build.py, editable_pptx.py, theme.css, marp.zip, assets\
+    └── pfd\README.md, SKILL.md, run.py, pfd.zip
 
 my-project\                    ← 対象プロジェクト
 ├── AGENTS.md                  ← (任意) 冒頭プロンプト
@@ -103,6 +104,7 @@ my-project\                    ← 対象プロジェクト
 | `slideinit` | スライドのフォルダ (既定 `slides/`、`slideinit <フォルダ>` で指定) に、既定の画像 (表紙の背景 `assets/background.png`・ロゴ `assets/logo.png`)・テーマ (`assets/kit-slides.css`)・VS Code のプレビュー用の設定 (`.vscode/settings.json`) をそろえる (何度実行しても同じ。既にある画像は上書きしない) |
 | `slidepdf` | スライドを PDF にする。`slidepdf slides/発表.md` (省くと `slides/` の `*.md` をすべて) |
 | `slidepptx` | スライドを文字を編集できる PowerPoint (PPTX) にする。使い方は `slidepdf` と同じ |
+| `pfd` | JSON の仕様から PFD / P&ID (SVG / PNG / PDF / Excel) を描く。`pfd pfd/process.json -o pfd/process.svg` (スライド用は `--slide full` / `--slide half`) |
 
 関数を登録しない場合は、`ctx` を `python C:\tools\llm-assist-kit\ctx.py` に読み替えます。
 `ctx.py` をプロジェクトにコピーして `python ctx.py` と実行しても同じように動きます
@@ -227,6 +229,7 @@ Markdown 内に ``` を含むファイルは、より長いフェンス (````) �
 | [`apply-patch`](skills/apply-patch/README.md) | LLM が出したパッチで、ファイルの修正・新規作成・削除・移動をまとめて行う |
 | [`compress-doc`](skills/compress-doc/README.md) | 長い文書を、情報を落とさずに要点が見える形 (箇条書き・表) へ圧縮して置き換える。文書・スライドを新しく書くときも同じ決まりで書き、資料と照らし合わせる |
 | [`marp-slides`](skills/marp-slides/README.md) | Marp でスライドを作り、PDF / HTML / PPTX に書き出す (表紙 + ヘッダー/フッター付きの決まった形) |
+| [`pfd`](skills/pfd/README.md) | JSON の仕様から化学プロセスの PFD / P&ID を SVG / PNG / PDF / Excel に描き出す (スライド用の `--slide` モードにも対応) |
 
 使い方の詳しい説明は、表のスキル名のリンク (各スキルのフォルダの `README.md`) にあります。
 LLM への指示はそれぞれの `SKILL.md` です。
@@ -259,14 +262,15 @@ python ${CTX} run -- python ${SKILL_DIR}/my_script.py
 ## ライセンス
 
 このキットは [MIT ライセンス](LICENSE) です。同梱している実行ファイルは、それぞれのライセンスに従います。
-次の 2 つの zip には、他の人が作ったソフトの実行ファイルが入っています。
+次の 3 つの zip には、実行ファイルが入っています。
 zip を配るときは、中のライセンス文も一緒に配ってください (zip ごと配れば満たせます)。
 
 | zip | 中身 | ライセンス | zip に入れているライセンス文 |
 | --- | --- | --- | --- |
 | [`apply_patch.zip`](skills/apply-patch/apply_patch.zip) | [openai/codex](https://github.com/openai/codex) の `apply_patch` をビルドしたもの | Apache-2.0 | `LICENSE`・`NOTICE` (codex)、`THIRD_PARTY_LICENSES.txt` (組み込まれた Rust のクレート、Rust 標準ライブラリ、Windows 版の mingw-w64 の CRT と winpthreads) |
 | [`marp.zip`](skills/marp-slides/marp.zip) | [Marp CLI](https://github.com/marp-team/marp-cli) の公式の単体版 | MIT | `LICENSE` (Marp CLI)、`THIRD_PARTY_LICENSES.txt` (組み込まれた Node.js と npm パッケージ) |
+| [`pfd.zip`](skills/pfd/pfd.zip) | schemdraw-pfd (Rust 版) の単体実行ファイル | — | `THIRD_PARTY_LICENSES.txt` (組み込まれた Rust のクレート、Rust 標準ライブラリ) |
 
-- どちらの zip にも、入手先・版・SHA-256 などを書いた `BUILD_INFO.txt` がある
+- どの zip にも、入手先・版・SHA-256 などを書いた `BUILD_INFO.txt` がある
 - apply_patch はビルドのために codex の `Cargo.toml` を絞っているので、そのことも `modifications:` に書いている
   (Apache-2.0 の第 4 条 b。ソースは変更していない)

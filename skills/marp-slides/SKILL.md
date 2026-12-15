@@ -256,6 +256,11 @@ footer: "![logo](assets/logo.png)"
 
 - 図は `slides/assets/<図の名前>.svg` (スライドの Markdown と同じフォルダの `assets/`) に、
   スライドと同じパッチの `*** Add File:` で作ります。スライドには `![](assets/<図の名前>.svg)` と書きます。
+- 化学プロセスの PFD / P&ID を載せるときは、SVG を手書きせず **`pfd` スキルの `--slide` モード** で
+  `slides/assets/<図の名前>.svg` を作ります (`image` は `--slide full`、`image-right` / `image-left` は `--slide half`)。
+  JSON 仕様とスライド (`![](assets/<図の名前>.svg)`) をパッチで作り、
+  `python ${CTX} run -- python ${SKILLS_DIR}/pfd/run.py "<仕様.json>" --slide full -o "slides/assets/<図の名前>.svg"`
+  で SVG を生成してから `slidepdf` / `slidepptx` で書き出します (PowerPoint でも図形のグループとして編集できます)。
 - 置き場所は `image` (真ん中に大きく)・`image-right` / `image-left` (テキストの横) のレイアウトにします。
 - 大きさは置き場所に合わせ、`<svg>` に `width`・`height`・`viewBox` を同じ値で書きます。
   - `image`: 図は縦横比を保ったまま、本文の枠 (左右は線の端まで) いっぱいに拡大されます。
