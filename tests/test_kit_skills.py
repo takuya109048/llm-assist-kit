@@ -29,6 +29,7 @@ def test_kit_has_skills():
         "apply-patch",
         "compress-doc",
         "marp-slides",
+        "pfd",
     ]
     for removed in REMOVED_SKILLS:
         assert not (KIT_SKILLS / removed).exists(), removed
