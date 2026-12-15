@@ -42,6 +42,7 @@ def test_pfd_zip_contains_windows_binary():
     with zipfile.ZipFile(SKILL / "pfd.zip") as zf:
         names = set(zf.namelist())
         assert "windows-x86_64/pfd.exe" in names
+        assert "LICENSE" in names
         assert "BUILD_INFO.txt" in names
         assert "THIRD_PARTY_LICENSES.txt" in names
         assert zf.read("windows-x86_64/pfd.exe").startswith(b"MZ")

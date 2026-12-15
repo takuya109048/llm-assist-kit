@@ -79,7 +79,7 @@ def test_marp_zip_has_third_party_licenses():
 
 def test_pfd_zip_has_third_party_licenses():
     names, info, licenses = read(PFD_ZIP)
-    assert {"windows-x86_64/pfd.exe", third_party.FILE_NAME} <= names
+    assert {"windows-x86_64/pfd.exe", "LICENSE", third_party.FILE_NAME} <= names
     assert third_party.FILE_NAME in info
     found = component_names(licenses)
     for name in ("Rust standard library", "resvg", "svg2pdf", "serde_json", "zip"):
@@ -326,3 +326,15 @@ def test_pfd_find_asset_and_extract_binary():
         build_pfd_zip.extract_binary(buf.getvalue(), asset["name"], "pfd.exe")
         == b"MZ-test"
     )
+
+
+def test_pfd_cargo_dir(tmp_path: Path):
+    old = tmp_path / "v030"
+    (old / "rust").mkdir(parents=True)
+    (old / "rust" / "Cargo.toml").write_text("", encoding="utf-8")
+    assert build_pfd_zip.cargo_dir(old) == old / "rust"
+
+    new = tmp_path / "v040"
+    new.mkdir()
+    (new / "Cargo.toml").write_text("", encoding="utf-8")
+    assert build_pfd_zip.cargo_dir(new) == new
