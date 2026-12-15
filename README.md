@@ -269,7 +269,7 @@ zip を配るときは、中のライセンス文も一緒に配ってくださ�
 | --- | --- | --- | --- |
 | [`apply_patch.zip`](skills/apply-patch/apply_patch.zip) | [openai/codex](https://github.com/openai/codex) の `apply_patch` をビルドしたもの | Apache-2.0 | `LICENSE`・`NOTICE` (codex)、`THIRD_PARTY_LICENSES.txt` (組み込まれた Rust のクレート、Rust 標準ライブラリ、Windows 版の mingw-w64 の CRT と winpthreads) |
 | [`marp.zip`](skills/marp-slides/marp.zip) | [Marp CLI](https://github.com/marp-team/marp-cli) の公式の単体版 | MIT | `LICENSE` (Marp CLI)、`THIRD_PARTY_LICENSES.txt` (組み込まれた Node.js と npm パッケージ) |
-| [`pfd.zip`](skills/pfd/pfd.zip) | schemdraw-pfd (Rust 版) の単体実行ファイル | — | `THIRD_PARTY_LICENSES.txt` (組み込まれた Rust のクレート、Rust 標準ライブラリ) |
+| [`pfd.zip`](skills/pfd/pfd.zip) | schemdraw-pfd の単体実行ファイル | MIT | `LICENSE` (schemdraw-pfd)、`THIRD_PARTY_LICENSES.txt` (組み込まれた Rust のクレート、Rust 標準ライブラリ) |
 
 - どの zip にも、入手先・版・SHA-256 などを書いた `BUILD_INFO.txt` がある
 - apply_patch はビルドのために codex の `Cargo.toml` を絞っているので、そのことも `modifications:` に書いている

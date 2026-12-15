@@ -1,16 +1,16 @@
-"""schemdraw-pfd の Rust 版 (pfd) を GitHub Releases から取得して skills/pfd/pfd.zip を作る
+"""schemdraw-pfd (pfd) を GitHub Releases から取得して skills/pfd/pfd.zip を作る
 
 使い方 (git と Rust の cargo / rustc が必要。標準ライブラリのみ):
     python tools/build_pfd_zip.py                     # 最新のリリース、Windows 用のみ
-    python tools/build_pfd_zip.py --version v0.3.0    # リリースを指定
+    python tools/build_pfd_zip.py --version v0.4.0    # リリースを指定
     python tools/build_pfd_zip.py --targets windows-x86_64,linux-x86_64
     python tools/build_pfd_zip.py --licenses-only     # ライセンス文だけ作り直す
 
 取得元は takuya109048/schemdraw-pfd の GitHub Releases のバイナリ
 (pfd-<版>-x86_64-pc-windows-msvc.zip など)。GitHub が公開している SHA-256 と照合してから使う。
-zip の中身は `<対象>/pfd(.exe)`、THIRD_PARTY_LICENSES.txt、BUILD_INFO.txt
-(リポジトリに LICENSE があればそれも入れる)。
-THIRD_PARTY_LICENSES.txt には、同じタグの rust/ から cargo tree (通常の依存。
+zip の中身は `<対象>/pfd(.exe)`、LICENSE (schemdraw-pfd)、THIRD_PARTY_LICENSES.txt、
+BUILD_INFO.txt。
+THIRD_PARTY_LICENSES.txt には、同じタグの Cargo.lock から cargo tree (通常の依存。
 ビルド用・開発用・proc-macro を除く) でたどったクレートと、Rust 標準ライブラリの
 ライセンス文を集める。--licenses-only は、実行ファイルはそのままにして、
 BUILD_INFO.txt の版で THIRD_PARTY_LICENSES.txt だけ作り直す。
@@ -274,19 +274,34 @@ def toolchain_components(env: dict | None) -> list[Component]:
     ]
 
 
+def cargo_dir(source_dir: Path) -> Path:
+    """Cargo.toml のあるディレクトリ (v0.4.0 以降はルート、それ以前は rust/)"""
+    if (source_dir / "Cargo.toml").is_file():
+        return source_dir
+    return source_dir / "rust"
+
+
 def third_party_licenses(
     tag: str, targets: list[str], source_dir: Path, env: dict | None = None
 ) -> str:
-    rust_dir = source_dir / "rust"
+    rust_dir = cargo_dir(source_dir)
+    lock_rel = (rust_dir / "Cargo.lock").relative_to(source_dir).as_posix()
+    has_license = (source_dir / "LICENSE").is_file()
+    own_license = (
+        "schemdraw-pfd 自身のライセンスは同じ zip の LICENSE にあります。\n"
+        if has_license
+        else ""
+    )
     preface = (
-        f"schemdraw-pfd (Rust 版 {tag}) の実行ファイル ({', '.join(targets)}) に組み込まれている、"
+        f"schemdraw-pfd ({tag}) の実行ファイル ({', '.join(targets)}) に組み込まれている、"
         "schemdraw-pfd 以外の部品のライセンス文です。\n"
-        f"同じタグ ({tag}) の rust/Cargo.lock から cargo tree で求めたクレートと、"
+        f"{own_license}"
+        f"同じタグ ({tag}) の {lock_rel} から cargo tree で求めたクレートと、"
         "Rust 標準ライブラリのライセンス文を載せています。"
     )
     components = crate_components(rust_dir, targets, env) + toolchain_components(env)
     return third_party.render(
-        "pfd (schemdraw-pfd Rust 版) に組み込まれた他のソフトのライセンス",
+        "pfd (schemdraw-pfd) に組み込まれた他のソフトのライセンス",
         components,
         preface,
     )
@@ -313,7 +328,7 @@ def licenses_only(zip_path: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    ap.add_argument("--version", help="リリースのタグ (例 v0.3.0。既定: 最新)")
+    ap.add_argument("--version", help="リリースのタグ (例 v0.4.0。既定: 最新)")
     ap.add_argument(
         "--targets",
         default=",".join(DEFAULT_TARGETS),
@@ -353,12 +368,12 @@ def main() -> int:
 
     license_file = source_dir / "LICENSE"
     license_line = (
-        f"license: LICENSE を参照。組み込まれた部品は {third_party.FILE_NAME}"
+        f"license: MIT (LICENSE を参照。組み込まれた部品は {third_party.FILE_NAME})"
         if license_file.is_file()
         else f"license: 組み込まれた部品は {third_party.FILE_NAME}"
     )
     info_lines = [
-        "schemdraw-pfd (Rust 版) の単体実行ファイル",
+        "schemdraw-pfd (pfd) の単体実行ファイル",
         f"source: https://github.com/{REPO}/releases/tag/{tag}",
         f"version: {tag} ({release.get('published_at', '')})",
         "assets:",

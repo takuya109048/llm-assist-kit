@@ -23,7 +23,7 @@ Windows では実際のクリップボードへ書き込み、読み戻して日
   ビルド元のコミットは zip の `BUILD_INFO.txt` に記録されます)
 - `skills/marp-slides/marp.zip`: `python tools/build_marp_zip.py` (`--version v4.5.1` で版を指定、
   `--targets windows-x86_64,linux-x86_64` で対象を追加。取得したファイルは公開されている SHA-256 と照合します)
-- `skills/pfd/pfd.zip`: `python tools/build_pfd_zip.py` (`--version v0.3.0` で版を指定、
+- `skills/pfd/pfd.zip`: `python tools/build_pfd_zip.py` (`--version v0.4.0` で版を指定、
   `--targets windows-x86_64,linux-x86_64` で対象を追加。取得したファイルは公開されている SHA-256 と照合します。
   git と Rust が必要)
 - どれも、ライセンス文だけを作り直すときは `--licenses-only` を付けます (下記)
