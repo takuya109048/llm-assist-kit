@@ -2,6 +2,30 @@
 
 版ごとの変更点です (新しい版が上)。
 
+## v0.6.0 (2026-12-15)
+
+### 使い方
+
+1. 配布用の `llm-assist-kit-v0.6.0.zip` を好きな場所 (例: `C:\tools\`) に展開します (前の版のフォルダは置き換えます)。
+2. 展開したフォルダの中の空いている所を右クリックして「ターミナルで開く」を選び、次を実行します。
+   前の版を使っていた人も、もう一度実行してください (`pfd` 関数が追加され、登録した関数が新しい版に合わせて書き換わります)。
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+3. 終わったら、ターミナルを開き直します。
+
+### 新しく入ったこと
+
+- `pfd` スキルを追加しました。「〇〇工程の PFD を描いて」のように頼むと、LLM が機器と配管のつながりを JSON の仕様として作り、
+  同梱の `pfd` (schemdraw-pfd の Rust 版単体実行ファイル、`skills/pfd/pfd.zip`) で SVG / PNG / PDF / Excel (図形として編集できる `.xlsx`) に描き出します。
+  - 追加の Python パッケージは不要です (Windows 用 `pfd.exe` を同梱。初回に `skills/pfd/.bin/` に取り出して使います)。
+  - 改訂 (`revisions`、追加は色付き・撤去は破線・変更対応) や図の凍結 (`--freeze`) に対応しています。
+  - PowerShell 関数 `pfd` を追加しました (`install.ps1` で登録されます)。
+- `marp-slides` スキルとの連携を追加しました。スライドに載せる PFD / P&ID は `pfd` のスライドモード (`--slide full` / `--slide half`) で
+  `slides/assets/` に SVG を書き出して貼れます (`slidepptx` で PowerPoint の図形グループとして編集できます)。
+
 ## v0.5.0 (2026-12-08)
 
 ### 使い方
