@@ -72,7 +72,7 @@ python ${CTX} run -- python ${SKILL_DIR}/run.py --describe valve
 - `plate_heat_exchanger`: `in1` → `out1`, `in2` → `out2`。`air_cooler`: `in`, `out`。
 - `filter_housing`: `in`, `out`, `vent`, `drain`。
 - `instrument`: `function` (`FIC`, `PI`, `LIC` 等), `number`, `mount` (`field` / `dcs`)。ポートは `n`, `s`, `e`, `w`。
-- `tee`: 配管の分岐点。`connector`: `text`, `point` (`right` / `left`)、ポートは `tip`, `tail`。`utility`: `text`, `point`, `lead`、ポートは `out`。`header`: 主管と枝管 (`branches`, `branch_elements`)。
+- `tee`: 配管の分岐点 (`"arms": "auto"` または `arms` 省略で `in` / `out` / `p` につなぐと 4 向き・十字・主管を自動最適化。向き指定は `"wen"` 等)。`connector`: `text`, `point` (`right` / `left`)、ポートは `tip`, `tail`。`utility`: `text`, `point`, `lead`、ポートは `out`。`header`: 主管と枝管 (`branches`, `branch_elements`)。
 - 全機器共通パラメータ: `rotation` (`0` / `90` / `180` / `270`), `mirror` (`true` / `false`)。
 - 標準にない機器は `custom_elements` で定義できます: `{"name", "width", "height", "shapes": [{"type": "polyline", "points": [[x, y], ...], "closed": true} | {"type": "ellipse", "cx", "cy", "rx", "ry"} | {"type": "rect", "x0", "y0", "x1", "y1"}], "ports": {"in": {"side": "W", "offset": 1}}}` (整数グリッド、原点左下、`offset` は N/S なら左端から・E/W なら下端から)。
 

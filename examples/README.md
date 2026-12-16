@@ -44,7 +44,7 @@ PS> ctx --list
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
        skill  pfd  (C:/tools/llm-assist-kit/skills/pfd/SKILL.md)
 
-17 ファイル / スキル 4 / 推定 25,984 トークン
+17 ファイル / スキル 4 / 推定 26,031 トークン
 ```
 
 ## `.ctxignore` の全パターン

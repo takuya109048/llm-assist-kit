@@ -2,7 +2,7 @@
 
 使い方 (git と Rust の cargo / rustc が必要。標準ライブラリのみ):
     python tools/build_pfd_zip.py                     # 最新のリリース、Windows 用のみ
-    python tools/build_pfd_zip.py --version v0.4.0    # リリースを指定
+    python tools/build_pfd_zip.py --version v0.5.0    # リリースを指定
     python tools/build_pfd_zip.py --targets windows-x86_64,linux-x86_64
     python tools/build_pfd_zip.py --licenses-only     # ライセンス文だけ作り直す
 
@@ -328,7 +328,7 @@ def licenses_only(zip_path: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    ap.add_argument("--version", help="リリースのタグ (例 v0.4.0。既定: 最新)")
+    ap.add_argument("--version", help="リリースのタグ (例 v0.5.0。既定: 最新)")
     ap.add_argument(
         "--targets",
         default=",".join(DEFAULT_TARGETS),
