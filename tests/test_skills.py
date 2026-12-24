@@ -204,6 +204,7 @@ def test_skills_section_in_context(
     assert "## スキル: check\n" in out
     assert "- 説明: テストを実行する" in out
     assert f"- フォルダ: `{d}/`" in out
+    assert f"- 定義: `{d}/SKILL.md`" in out
     assert f"- ファイル: `{d}/helper.py`" in out
     runner = Path(ctx.__file__).resolve().as_posix()
     assert f"python {runner} run -- python {d}/helper.py" in out
@@ -285,8 +286,23 @@ def test_skill_file_inside_project_is_not_duplicated(
         str(root / "tools/skills"),
     )
     assert "## スキル: s" in out
+    assert "- 定義: `tools/skills/s/SKILL.md`" in out
+    assert "SKILL.md  (「# スキル」欄に掲載)" in out.split("## ソースコード")[0]
     assert "### tools/skills/s/SKILL.md" not in out
     assert "### tools/skills/s/run.py" in out
+    _, filtered, _ = run_ctx(
+        capsys,
+        str(root),
+        "--no-git",
+        "--stdout",
+        "--skills-dir",
+        str(root / "tools/skills"),
+        "-i",
+        "src/**",
+    )
+    assert (
+        "SKILL.md  (「# スキル」欄に掲載)" not in filtered.split("## ソースコード")[0]
+    )
 
 
 def test_runner_path_when_ctx_is_in_project(root: Path, kit: Path):

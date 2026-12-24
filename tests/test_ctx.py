@@ -248,6 +248,23 @@ def test_build_tree():
     )
 
 
+def test_build_tree_with_notes():
+    tree = ctx.build_tree(
+        "proj",
+        ["excel/report.xlsx", "src/a.py"],
+        {"excel/report.xlsx": "バイナリ・本文なし"},
+    )
+    assert tree == "\n".join(
+        [
+            "proj/",
+            "├── excel/",
+            "│   └── report.xlsx  (バイナリ・本文なし)",
+            "└── src/",
+            "    └── a.py",
+        ]
+    )
+
+
 def test_estimate_tokens():
     assert ctx.estimate_tokens("") == 0
     assert ctx.estimate_tokens("abcdefgh") == 2
@@ -365,6 +382,46 @@ def test_binary_and_size_are_reported(project: Project, mode: list[str]):
     assert "skip  blob.dat  (バイナリ)" in out
     assert "skip  big.txt  (サイズ超過" in out
     assert " tok  big.txt" not in out
+
+
+def test_binary_and_office_files_appear_in_tree_only(project: Project, mode: list[str]):
+    project.write("src/main.py", "print(1)\n")
+    project.write("excel/report.xlsx", b"PK\x03\x04\x00")
+    project.write("excel/UPPER.XLSX", b"PK\x03\x04\x00")
+    project.write("docs/spec.pdf", b"%PDF-1.7\x00")
+    project.write("assets/logo.png", b"\x89PNG\r\n\x1a\n\x00\x00")
+    project.write("data/blob.dat", b"\x00\x01\x02")
+    project.write("big.txt", "x" * 3000)
+    # 秘密情報・ロックファイル・ビルド生成物はツリーにも出さない
+    project.write(".env", "SECRET=1")
+    project.write("key.pem", "SECRET")
+    project.write("package-lock.json", "{}")
+    project.write("app.min.js", "x")
+    text = project.stdout("--max-size", "1", *mode)
+    tree = text.split("## ソースコード")[0]
+    assert "excel/" in tree
+    assert "report.xlsx  (バイナリ・本文なし)" in tree
+    assert "UPPER.XLSX  (バイナリ・本文なし)" in tree
+    assert "docs/" in tree and "spec.pdf  (バイナリ・本文なし)" in tree
+    assert "assets/" in tree and "logo.png  (バイナリ・本文なし)" in tree
+    assert "data/" in tree and "blob.dat  (バイナリ・本文なし)" in tree
+    assert "big.txt  (サイズ超過" in tree and "・本文なし)" in tree
+    for hidden in (".env", "key.pem", "package-lock.json", "app.min.js"):
+        assert hidden not in tree
+    assert "## ソースコード (1 ファイル)" in text
+    assert "### src/main.py" in text
+    assert "### excel/report.xlsx" not in text
+    # -x で除外したフォルダはツリーにも出ない
+    filtered = project.stdout("-x", "excel/**", *mode)
+    assert "excel/" not in filtered.split("## ソースコード")[0]
+
+
+def test_tree_only_project_succeeds(project: Project, mode: list[str]):
+    project.write("excel/only.xlsx", b"PK\x03\x04\x00")
+    text = project.stdout(*mode)
+    assert "excel/" in text
+    assert "only.xlsx  (バイナリ・本文なし)" in text
+    assert "## ソースコード (0 ファイル)" in text
 
 
 def test_excludes_self_but_keeps_prompt_file(project: Project, mode: list[str]):
