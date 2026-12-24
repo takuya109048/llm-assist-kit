@@ -39,11 +39,12 @@ PS> ctx --list
      180 tok  tests/test_storage.py
      100 tok  web/app.js
       49 tok  web/index.html
+        skip  assets/logo.png  (バイナリ)
        skill  apply-patch  (C:/tools/llm-assist-kit/skills/apply-patch/SKILL.md)
        skill  compress-doc  (C:/tools/llm-assist-kit/skills/compress-doc/SKILL.md)
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
 
-17 ファイル / スキル 3 / 推定 23,066 トークン
+17 ファイル / スキル 3 / 推定 23,116 トークン
 ```
 
 ## `.ctxignore` の全パターン
@@ -72,7 +73,7 @@ PS> ctx --list
 | --- | --- |
 | `.ctxignore` | 設定ファイル |
 | `.env.example` | 既定の秘密情報パターン `.env.*` |
-| `assets/logo.png` | 既定の画像パターン `*.png` |
+| `assets/logo.png` | 既定のバイナリ系パターン `*.png` (ツリーには本文なしとして掲載) |
 
 効くのは取得するフォルダ直下の `.ctxignore` だけです (サブフォルダの `.ctxignore` は読みません)。
 

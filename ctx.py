@@ -150,7 +150,7 @@ DEFAULT_EXCLUDE_FILES = [
     "*.pfx",
     "id_rsa*",
     "*.keystore",
-    # 生成物・バイナリ系
+    # 生成物・ノイズ (本文にもツリーにも出さない)
     "*.min.js",
     "*.min.css",
     "*.map",
@@ -166,6 +166,12 @@ DEFAULT_EXCLUDE_FILES = [
     "*.lib",
     "*.jar",
     "*.war",
+    ".DS_Store",
+    "Thumbs.db",
+]
+
+# 本文は読まないが、ディレクトリツリーには「本文なし」として載せるバイナリ系ファイル
+TREE_ONLY_FILES = [
     "*.png",
     "*.jpg",
     "*.jpeg",
@@ -195,10 +201,12 @@ DEFAULT_EXCLUDE_FILES = [
     "*.db",
     "*.xlsx",
     "*.xls",
+    "*.xlsm",
+    "*.xlsb",
     "*.docx",
+    "*.doc",
     "*.pptx",
-    ".DS_Store",
-    "Thumbs.db",
+    "*.ppt",
 ]
 
 # 拡張子 -> コードフェンスの言語名
@@ -498,6 +506,7 @@ def build_skills_section(skills: list[Skill], runner: str) -> str:
         if sk.description:
             info.append(f"- 説明: {sk.description}")
         info.append(f"- フォルダ: `{sk.dir}/`")
+        info.append(f"- 定義: `{sk.skill_file}`")
         if sk.files:
             info.append("- ファイル: " + ", ".join(f"`{sk.dir}/{f}`" for f in sk.files))
         out.append("\n".join(info) + "\n")
@@ -646,8 +655,9 @@ def collect(
     root: Path,
     args: argparse.Namespace,
     skip_paths: list[Path],
-) -> tuple[list[str], list[tuple[str, str]]]:
-    """(採用ファイル一覧, [(除外ファイル, 理由)]) を返す"""
+    skill_rels: set[str] | None = None,
+) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """(採用ファイル一覧, [(スキップしたファイル, 理由)], [ツリーに載せるスキル定義]) を返す"""
     files = None if args.no_git else git_list_files(root)
     if files is None:
         files = walk_files(root)
@@ -672,6 +682,7 @@ def collect(
 
     selected: list[str] = []
     skipped: list[tuple[str, str]] = []
+    tree_skills: list[str] = []
     max_bytes = int(args.max_size * 1024)
 
     for rel in sorted(set(files), key=lambda s: s.lower()):
@@ -692,6 +703,14 @@ def collect(
             continue
         if args.exclude and matches_any(rel, args.exclude):
             continue
+        if skill_rels and rel in skill_rels:
+            tree_skills.append(rel)
+            continue
+        if matches_any(rel.lower(), TREE_ONLY_FILES) and not matches_any(
+            rel, args.include or []
+        ):
+            skipped.append((rel, "バイナリ"))
+            continue
         path = root / rel
         try:
             size = path.stat().st_size
@@ -704,7 +723,7 @@ def collect(
             skipped.append((rel, "バイナリ"))
             continue
         selected.append(rel)
-    return selected, skipped
+    return selected, skipped, tree_skills
 
 
 # ---------------------------------------------------------------------------
@@ -712,7 +731,12 @@ def collect(
 # ---------------------------------------------------------------------------
 
 
-def build_tree(root_name: str, files: list[str]) -> str:
+def build_tree(
+    root_name: str,
+    files: list[str],
+    notes: dict[str, str] | None = None,
+) -> str:
+    notes = notes or {}
     tree: dict = {}
     for rel in files:
         node = tree
@@ -721,18 +745,20 @@ def build_tree(root_name: str, files: list[str]) -> str:
 
     lines = [root_name + "/"]
 
-    def walk(node: dict, prefix: str) -> None:
+    def walk(node: dict, prefix: str, parent: str) -> None:
         # ディレクトリ優先 → 名前順
         items = sorted(node.items(), key=lambda kv: (not kv[1], kv[0].lower()))
         for i, (name, child) in enumerate(items):
             last = i == len(items) - 1
+            rel = f"{parent}/{name}" if parent else name
+            note = f"  ({notes[rel]})" if not child and rel in notes else ""
             lines.append(
-                f"{prefix}{'└── ' if last else '├── '}{name}{'/' if child else ''}"
+                f"{prefix}{'└── ' if last else '├── '}{name}{'/' if child else ''}{note}"
             )
             if child:
-                walk(child, prefix + ("    " if last else "│   "))
+                walk(child, prefix + ("    " if last else "│   "), rel)
 
-    walk(tree, "")
+    walk(tree, "", "")
     return "\n".join(lines)
 
 
@@ -769,6 +795,7 @@ def build_context(
     show_tree: bool,
     line_numbers: bool,
     skills_section: str = "",
+    tree_notes: dict[str, str] | None = None,
 ) -> str:
     out: list[str] = []
     if prompt.strip():
@@ -777,8 +804,11 @@ def build_context(
         out.append(skills_section.rstrip() + "\n")
     out.append(f"# プロジェクト: {root.name}\n")
     if show_tree:
+        tree_files = sorted(set(files) | set(tree_notes or {}), key=lambda s: s.lower())
         out.append("## ディレクトリツリー\n")
-        out.append("```text\n" + build_tree(root.name, files) + "\n```\n")
+        out.append(
+            "```text\n" + build_tree(root.name, tree_files, tree_notes) + "\n```\n"
+        )
     out.append(f"## ソースコード ({len(files)} ファイル)\n")
     for rel in files:
         try:
@@ -1262,12 +1292,17 @@ def main(argv: list[str] | None = None) -> int:
     # <!-- --> を除いたものなので、LLM がこのファイルを更新するパッチを出せるように。
     # -p で指定したプロンプトは、プロジェクトのファイルではないので本文に入れない
     skip_paths = [script] + ([prompt_path] if prompt_path and args.prompt else [])
-    skip_paths += [
-        root / sk.skill_file for sk in skills
-    ]  # プロジェクト内にある場合だけ効く
-    files, skipped = collect(root, args, skip_paths)
+    skill_rels: set[str] = set()
+    for sk in skills:
+        try:
+            skill_rels.add(
+                (root / sk.skill_file).resolve().relative_to(root).as_posix()
+            )
+        except ValueError:
+            pass
+    files, skipped, tree_skills = collect(root, args, skip_paths, skill_rels)
 
-    if not files:
+    if not files and not skipped and not tree_skills:
         print("対象ファイルがありません。", file=sys.stderr)
         return 1
 
@@ -1290,8 +1325,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    tree_notes = {rel: f"{why}・本文なし" for rel, why in skipped}
+    for rel in tree_skills:
+        tree_notes[rel] = "「# スキル」欄に掲載"
     text = build_context(
-        root, files, prompt, not args.no_tree, args.line_numbers, skills_section
+        root,
+        files,
+        prompt,
+        not args.no_tree,
+        args.line_numbers,
+        skills_section,
+        tree_notes,
     )
     summary = (
         f"{len(files)} ファイル"
