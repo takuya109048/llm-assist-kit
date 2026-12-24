@@ -1,4 +1,4 @@
-"""同梱の実行ファイル (apply_patch.zip / marp.zip / pfd.zip) のライセンス文と、それを作る tools/ のテスト"""
+"""同梱の実行ファイル (apply_patch.zip / marp.zip) のライセンス文と、それを作る tools/ のテスト"""
 
 from __future__ import annotations
 
@@ -13,13 +13,11 @@ KIT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KIT / "tools"))
 
 import build_marp_zip  # noqa: E402
-import build_pfd_zip  # noqa: E402
 import third_party  # noqa: E402
 from third_party import Component  # noqa: E402
 
 APPLY_PATCH_ZIP = KIT / "skills" / "apply-patch" / "apply_patch.zip"
 MARP_ZIP = KIT / "skills" / "marp-slides" / "marp.zip"
-PFD_ZIP = KIT / "skills" / "pfd" / "pfd.zip"
 
 
 def read(zip_path: Path) -> tuple[set[str], str, str]:
@@ -77,19 +75,7 @@ def test_marp_zip_has_third_party_licenses():
     assert len(found) == len(set(found))
 
 
-def test_pfd_zip_has_third_party_licenses():
-    names, info, licenses = read(PFD_ZIP)
-    assert {"windows-x86_64/pfd.exe", "LICENSE", third_party.FILE_NAME} <= names
-    assert third_party.FILE_NAME in info
-    found = component_names(licenses)
-    for name in ("Rust standard library", "resvg", "svg2pdf", "serde_json", "zip"):
-        assert any(n.startswith(name + " ") for n in found), name
-    # schemdraw-pfd 自身 (ローカルクレート) は載せない
-    assert not any(n.startswith("schemdraw-pfd ") for n in found)
-    assert len(found) == len(set(found))
-
-
-@pytest.mark.parametrize("zip_path", [APPLY_PATCH_ZIP, MARP_ZIP, PFD_ZIP])
+@pytest.mark.parametrize("zip_path", [APPLY_PATCH_ZIP, MARP_ZIP])
 def test_every_component_has_license_text(zip_path: Path):
     """ライセンスファイルが無い部品は、付録に license 欄のライセンスの原文がある"""
     _, _, licenses = read(zip_path)
@@ -292,49 +278,3 @@ def test_manifest_license():
         == "MIT OR GPL"
     )
     assert build_marp_zip.manifest_license({}) == ""
-
-
-# ---------------------------------------------------------------------------
-# tools/build_pfd_zip.py
-# ---------------------------------------------------------------------------
-
-
-def test_pfd_rustc_commit():
-    commit = "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf"
-    assert build_pfd_zip.rustc_commit(f"/rustc/{commit}/library".encode()) == commit
-    assert build_pfd_zip.rustc_commit(b"no commit here") is None
-
-
-def test_pfd_find_asset_and_extract_binary():
-    release = {
-        "tag_name": "v0.3.0",
-        "assets": [
-            {"name": "pfd-v0.3.0-x86_64-pc-windows-msvc.zip", "digest": "sha256:abc"}
-        ],
-    }
-    asset = build_pfd_zip.find_asset(release, "x86_64-pc-windows-msvc", "zip")
-    assert asset["name"] == "pfd-v0.3.0-x86_64-pc-windows-msvc.zip"
-    with pytest.raises(SystemExit):
-        build_pfd_zip.find_asset(release, "x86_64-unknown-linux-gnu", "tar.gz")
-
-    import io
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("pfd-v0.3.0-x86_64-pc-windows-msvc/pfd.exe", b"MZ-test")
-    assert (
-        build_pfd_zip.extract_binary(buf.getvalue(), asset["name"], "pfd.exe")
-        == b"MZ-test"
-    )
-
-
-def test_pfd_cargo_dir(tmp_path: Path):
-    old = tmp_path / "v030"
-    (old / "rust").mkdir(parents=True)
-    (old / "rust" / "Cargo.toml").write_text("", encoding="utf-8")
-    assert build_pfd_zip.cargo_dir(old) == old / "rust"
-
-    new = tmp_path / "v040"
-    new.mkdir()
-    (new / "Cargo.toml").write_text("", encoding="utf-8")
-    assert build_pfd_zip.cargo_dir(new) == new

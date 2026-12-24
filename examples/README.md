@@ -42,9 +42,8 @@ PS> ctx --list
        skill  apply-patch  (C:/tools/llm-assist-kit/skills/apply-patch/SKILL.md)
        skill  compress-doc  (C:/tools/llm-assist-kit/skills/compress-doc/SKILL.md)
        skill  marp-slides  (C:/tools/llm-assist-kit/skills/marp-slides/SKILL.md)
-       skill  pfd  (C:/tools/llm-assist-kit/skills/pfd/SKILL.md)
 
-17 ファイル / スキル 4 / 推定 26,031 トークン
+17 ファイル / スキル 3 / 推定 23,066 トークン
 ```
 
 ## `.ctxignore` の全パターン

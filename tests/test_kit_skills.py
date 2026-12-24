@@ -14,7 +14,7 @@ import ctx
 
 KIT_SKILLS = Path(__file__).resolve().parent.parent / "skills"
 SKILL_DIRS = sorted(p for p in KIT_SKILLS.iterdir() if (p / "SKILL.md").is_file())
-REMOVED_SKILLS = ["git-diff", "run-tests", "search"]
+REMOVED_SKILLS = ["git-diff", "pfd", "run-tests", "search"]
 
 
 def apply_patch_body() -> str:
@@ -29,7 +29,6 @@ def test_kit_has_skills():
         "apply-patch",
         "compress-doc",
         "marp-slides",
-        "pfd",
     ]
     for removed in REMOVED_SKILLS:
         assert not (KIT_SKILLS / removed).exists(), removed
@@ -50,7 +49,7 @@ def test_skill_md_is_valid(skill_dir: Path):
 
 
 def test_no_reference_to_removed_skills():
-    """削除したスキル (git-diff / run-tests / search) を参照していない"""
+    """削除したスキル (git-diff / pfd / run-tests / search) を参照していない"""
     for skill_dir in SKILL_DIRS:
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         for removed in [*REMOVED_SKILLS, "search.py", "diff.py"]:

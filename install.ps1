@@ -110,7 +110,6 @@ $Functions = @(
     New-PSFunction 'slideinit' 'commands/slides.py' 'スライドのフォルダ (既定 slides/) に既定の画像・テーマ・VS Code の設定をそろえる' @('init')
     New-PSFunction 'slidepdf' 'commands/slides.py' 'スライド (既定 slides/ の *.md) を PDF にする' @('pdf')
     New-PSFunction 'slidepptx' 'commands/slides.py' 'スライド (既定 slides/ の *.md) を文字を編集できる PowerPoint にする' @('pptx')
-    New-PSFunction 'pfd' 'commands/pfd.py' 'JSON の仕様から PFD / P&ID (SVG / PNG / PDF / Excel) を描く'
 )
 
 $BeginMark = '# >>> llm-assist-kit >>>'
