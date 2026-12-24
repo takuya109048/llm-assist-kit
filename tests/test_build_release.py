@@ -100,7 +100,11 @@ def test_release_does_not_mention_ai_tools_or_the_repository_host():
     """配布するファイルには、キットを AI の開発ツールで作ったことや、
     リポジトリの置き場所が分かる記述を入れない (CLAUDE.md などの開発用は配布しない)"""
     files = build_release.release_files(build_release.tracked_files())
-    assert "CLAUDE.md" not in files and "DEVELOPMENT.md" not in files
+    assert (
+        "CLAUDE.md" not in files
+        and "AGENTS.md" not in files
+        and "DEVELOPMENT.md" not in files
+    )
     assert ".gitignore" not in files
     for name in files:
         assert "claude" not in name.lower(), name

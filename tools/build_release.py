@@ -36,6 +36,7 @@ DEV_ONLY = (
     ".github/",
     "examples/",
     "CLAUDE.md",
+    "AGENTS.md",
     "DEVELOPMENT.md",
     ".gitignore",
 )
