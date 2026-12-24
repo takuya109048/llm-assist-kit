@@ -14,7 +14,8 @@ pip install -e ".[dev]"
 ruff check . ; ruff format --check . ; pyrefly check ; pytest
 ```
 
-GitHub Actions で Windows / macOS / Linux × Python 3.11 / 3.13 を実行します。
+GitHub Actions の CI は Windows だけを対象にし、Windows × Python 3.11 / 3.13 を実行します
+(Windows 以外の確認に時間がかかるため)。
 Windows では実際のクリップボードへ書き込み、読み戻して日本語・絵文字が化けないことを確認します。
 
 ## 同梱の実行ファイル (zip) の作り直し
@@ -23,23 +24,18 @@ Windows では実際のクリップボードへ書き込み、読み戻して日
   ビルド元のコミットは zip の `BUILD_INFO.txt` に記録されます)
 - `skills/marp-slides/marp.zip`: `python tools/build_marp_zip.py` (`--version v4.5.1` で版を指定、
   `--targets windows-x86_64,linux-x86_64` で対象を追加。取得したファイルは公開されている SHA-256 と照合します)
-- `skills/pfd/pfd.zip`: `python tools/build_pfd_zip.py` (`--version v0.5.0` で版を指定、
-  `--targets windows-x86_64,linux-x86_64` で対象を追加。取得したファイルは公開されている SHA-256 と照合します。
-  git と Rust が必要)
 - どれも、ライセンス文だけを作り直すときは `--licenses-only` を付けます (下記)
 
 ## 同梱しているソフトのライセンス文
 
-- `THIRD_PARTY_LICENSES.txt` は `tools/build_apply_patch.py`・`tools/build_marp_zip.py`・
-  `tools/build_pfd_zip.py` が作ります。
-  組み込まれた部品を、apply_patch と pfd は `cargo tree` (通常の依存。ビルド用・開発用・proc-macro を除く) で、
+- `THIRD_PARTY_LICENSES.txt` は `tools/build_apply_patch.py`・`tools/build_marp_zip.py` が作ります。
+  組み込まれた部品を、apply_patch は `cargo tree` (通常の依存。ビルド用・開発用・proc-macro を除く) で、
   Marp CLI は同じ版の `package-lock.json` (実行時の依存と、rollup で取り込まれる依存) でたどり、
   各部品に入っているライセンスファイルを集めます。ライセンスファイルが無い部品は、末尾の付録に
   SPDX のライセンスの原文を載せます
 - 実行ファイルを変えずにライセンス文だけ作り直す: `python tools/build_apply_patch.py --licenses-only`
   (`BUILD_INFO.txt` のコミットと Rust の版を使う。Linux で mingw-w64 が必要)、
-  `python tools/build_marp_zip.py --licenses-only` (`BUILD_INFO.txt` の版を使う)、
-  `python tools/build_pfd_zip.py --licenses-only` (`BUILD_INFO.txt` の版を使う。Rust が必要)。
+  `python tools/build_marp_zip.py --licenses-only` (`BUILD_INFO.txt` の版を使う)。
   どれも git が必要です
 
 ## スライドの見本

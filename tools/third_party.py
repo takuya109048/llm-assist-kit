@@ -1,6 +1,6 @@
 """同梱する実行ファイルに組み込まれた、他の人のソフトのライセンス文をまとめる
 
-tools/build_apply_patch.py・tools/build_marp_zip.py・tools/build_pfd_zip.py から使う (標準ライブラリのみ)。
+tools/build_apply_patch.py・tools/build_marp_zip.py から使う (標準ライブラリのみ)。
 zip に入れる THIRD_PARTY_LICENSES.txt は、部品ごとに次の形で並べる:
 
     ================================================================

@@ -25,9 +25,6 @@ poetry、conda は使わないでください。ロックファイルはあり�
 - `skills/marp-slides/marp.zip` には Marp CLI の単体版 (公式リリースの Windows 用 `marp.exe`) が
   入っている。手で編集せず、`python tools/build_marp_zip.py` で作り直すこと (公開されている
   SHA-256 と照合する)。`skills/marp-slides/.bin/` はコミットしない。
-- `skills/pfd/pfd.zip` には schemdraw-pfd の Rust 版単体実行ファイル (リリースの Windows 用 `pfd.exe`) が
-  入っている。手で編集せず、`python tools/build_pfd_zip.py` で作り直すこと (公開されている
-  SHA-256 と照合する)。`skills/pfd/.bin/` はコミットしない。
 - どの zip にも、中の実行ファイルに組み込まれた他のソフトのライセンス文
   (`THIRD_PARTY_LICENSES.txt`) を入れる。ビルドスクリプトが `tools/third_party.py` で作る。
   実行ファイルを変えずにライセンス文だけ作り直すときは `--licenses-only` を付ける。
@@ -80,8 +77,9 @@ poetry、conda は使わないでください。ロックファイルはあり�
 - 意図した出力の変更後は、`examples/sample-context.md` と `examples/sample-run-result.md`
   を再生成する:
   `CTX_UPDATE_EXAMPLE=1 pytest tests/test_example.py`
-- Windows 固有の動作 (クリップボード) は `windows-latest` の CI ジョブでテストする。
-  このジョブはマトリクスから外さないこと
+- このリポジトリは Windows だけを対象とする。CI (`.github/workflows/ci.yml`) のマトリクスは
+  `windows-latest` のみとし、`ubuntu-latest` / `macos-latest` は入れない (Windows 以外の確認に
+  時間がかかるため)。Windows 固有の動作 (クリップボード) も `windows-latest` でテストする
 
 ## 継続的インテグレーションの設定
 

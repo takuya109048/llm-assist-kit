@@ -30,8 +30,6 @@ slidepptx slides/発表.md       # 文字を編集できる PowerPoint
   - `slidepptx` の PowerPoint では、箱・矢印・文字・画像の図形のグループになり、そのまま編集できる。
     回転・斜めの変形、`<use>`、`<style>` の class、グラデーション、影、点線の形、縦書きなども図形のまま再現する
     (`<foreignObject>`・`mask`・模様の塗りなど、図形にできないものを含む図は SVG の画像のまま入る)
-  - 化学プロセスの PFD / P&ID は、[pfd](../pfd/README.md) スキルの `--slide full` / `--slide half` で
-    `slides/assets/` に SVG を書き出して貼れる (`slidepptx` で図形グループになる)
 - 全パターンを使った見本: [`example.md`](example.md) (11 枚) と、
   それを書き出した、文字を編集できる PowerPoint [`examples/marp-slides-example.pptx`](../../examples/marp-slides-example.pptx)
 - スライドを新しく作るとき、LLM はパッチと同じコードブロックに `slideinit` を入れる
